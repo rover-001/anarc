@@ -630,7 +630,11 @@ impl rwh::HasDisplayHandle for WindowsWindow {
 impl Drop for WindowsWindow {
     fn drop(&mut self) {
         self.0.dialog_owner.close();
-        unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
+        // Hide synchronously. The async variant posts a WM_SHOWWINDOW message,
+        // but this drop can run after the message loop has already exited
+        // (during app shutdown), leaving the window painted while CEF tears
+        // down. The deferred DestroyWindow below still frees the handle.
+        unsafe { ShowWindow(self.0.hwnd, SW_HIDE).ok().log_err() };
         // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
         // resulting visibility report has nothing to notify.
         self.0.state.callbacks.visibility_change.take();
