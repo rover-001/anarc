@@ -19,7 +19,7 @@ pub mod transport;
 
 #[cfg(test)]
 mod tests {
-    use super::observe::{format_see_output, MAX_SEE_ELEMENTS};
+    use super::observe::{MAX_SEE_ELEMENTS, format_see_output};
     use super::protocol::{AgentRequest, AgentResponse};
     use super::refs::{RawElement, RawIndex, RefRegistry};
     #[cfg(target_family = "unix")]
@@ -35,9 +35,19 @@ mod tests {
         let mut elements = Vec::new();
         for i in 0..30 {
             elements.push(RawElement {
-                kind: if i % 3 == 0 { "b".into() } else if i % 3 == 1 { "i".into() } else { "l".into() },
+                kind: if i % 3 == 0 {
+                    "b".into()
+                } else if i % 3 == 1 {
+                    "i".into()
+                } else {
+                    "l".into()
+                },
                 name: format!("Button Item {i}"),
-                flags: if i % 2 == 0 { vec!["primary".into()] } else { vec![] },
+                flags: if i % 2 == 0 {
+                    vec!["primary".into()]
+                } else {
+                    vec![]
+                },
                 x: 100,
                 y: i * 30,
                 box_bounds: Some([0, i * 30, 200, 25]),
@@ -84,7 +94,9 @@ mod tests {
 
         // Spawn mock handler
         std::thread::spawn(move || {
-            if let Ok((_req, resp_tx)) = futures_lite::future::block_on(async { req_rx.recv().await }) {
+            if let Ok((_req, resp_tx)) =
+                futures_lite::future::block_on(async { req_rx.recv().await })
+            {
                 let _ = resp_tx.try_send(AgentResponse::success("ok from mock handler"));
             }
         });
@@ -112,7 +124,8 @@ mod tests {
     #[test]
     #[cfg(windows)]
     #[allow(irrefutable_let_patterns)] // Endpoint has one variant on Windows
-    fn test_agent_server_lifecycle_and_endpoint_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_agent_server_lifecycle_and_endpoint_cleanup() -> Result<(), Box<dyn std::error::Error>>
+    {
         use super::server::{start_server, stop_server};
         use super::transport::{Endpoint, Stream};
         use std::io::{BufRead, BufReader, Write};
@@ -133,7 +146,9 @@ mod tests {
         let mut client = Stream::connect(&endpoint)?;
         writeln!(client, "{token}")?;
         std::thread::spawn(move || {
-            if let Ok((_req, resp_tx)) = futures_lite::future::block_on(async { req_rx.recv().await }) {
+            if let Ok((_req, resp_tx)) =
+                futures_lite::future::block_on(async { req_rx.recv().await })
+            {
                 let _ = resp_tx.try_send(AgentResponse::success("ok from mock handler"));
             }
         });
@@ -147,8 +162,10 @@ mod tests {
 
         stop_server();
         assert!(!super::server::is_running());
-        assert!(!endpoint_path.exists(), "Endpoint file must be removed on stop");
+        assert!(
+            !endpoint_path.exists(),
+            "Endpoint file must be removed on stop"
+        );
         Ok(())
     }
 }
-
