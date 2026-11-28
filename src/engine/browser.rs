@@ -588,8 +588,14 @@ impl Engine {
     /// left alone: CEF does not paint them and an unaligned BeginFrame would
     /// only queue work.
     pub fn send_external_begin_frame(&self, tab_id: &str) {
-        if let Some(entry) = self.browsers.get(tab_id)
-            && entry.state.lock().is_ok_and(|state| state.visible)
+        let Some(entry) = self.browsers.get(tab_id) else {
+            return;
+        };
+        // Drop the state guard before calling into CEF: on some platforms
+        // SendExternalBeginFrame can synchronously trigger a paint callback,
+        // which takes the same lock on the CEF thread.
+        let visible = entry.state.lock().is_ok_and(|state| state.visible);
+        if visible
             && let Some(host) = entry.browser.host()
         {
             host.send_external_begin_frame();

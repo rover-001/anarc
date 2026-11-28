@@ -418,7 +418,12 @@ impl Anarc {
         );
         let initial_theme = crate::ui::visual::theme_for_space(app.active_space());
         crate::ui::visual::update_theme_caret(initial_theme, cx);
-        ensure_live_share_daemon_running();
+        // On Windows the daemon is a Python process that binds a local port;
+        // auto-starting it makes the firewall prompt for python.exe on every
+        // launch. Start it only when the user actually opens Live Share.
+        if !cfg!(windows) {
+            ensure_live_share_daemon_running();
+        }
         app.focus_browser(window, cx);
         app
     }
