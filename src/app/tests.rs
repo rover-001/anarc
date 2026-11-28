@@ -177,7 +177,7 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         downloads_bubble_was_open: false,
         downloads_bubble_closing: None,
         downloads_bubble_serial: 0,
-        dismissed_download_toast_id: None,
+        surfaced_download_id: None,
         settings_section: SettingsSection::default(),
         last_spaces_mtime: std::sync::atomic::AtomicU64::new(0),
         last_shared_cookies_mtime: std::sync::atomic::AtomicU64::new(0),
@@ -1008,7 +1008,7 @@ fn closing_last_regular_tab_keeps_favorite_unloaded_and_spawns_new_tab(cx: &mut 
 }
 
 #[gpui::test]
-fn download_toast_and_button_active_when_downloading(cx: &mut gpui::TestAppContext) {
+fn new_download_opens_bubble_and_restored_history_does_not(cx: &mut gpui::TestAppContext) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -1021,14 +1021,33 @@ fn download_toast_and_button_active_when_downloading(cx: &mut gpui::TestAppConte
     });
     view.update(cx, |app, cx| {
         let theme = crate::ui::visual::theme_for_space(app.active_space());
+        crate::plugins::set_downloads_enabled_for_test(true);
         assert!(app.engine.downloads().is_empty());
-        let initial_overlays = app.render_context_menus(theme, &[], cx);
-        assert_eq!(initial_overlays.len(), 0);
+        assert_eq!(app.render_context_menus(theme, &[], cx).len(), 0);
 
-        // Simulate an active download starting
+        // Records restored at startup are already surfaced and stay silent.
         app.engine
             .push_download_test(crate::engine::DownloadRecord {
                 id: 101,
+                url: "https://example.com/old.tar.gz".into(),
+                path: std::path::PathBuf::from("/home/rover/Downloads/old.tar.gz"),
+                received_bytes: 4096,
+                total_bytes: 4096,
+                complete: true,
+                canceled: false,
+            });
+        app.surfaced_download_id = Some(101);
+        app.surface_new_download(cx);
+        assert!(
+            !app.downloads_bubble_open,
+            "restored history must not pop the bubble"
+        );
+        assert_eq!(app.render_context_menus(theme, &[], cx).len(), 0);
+
+        // A genuinely new download opens the compact bubble instead of a toast.
+        app.engine
+            .push_download_test(crate::engine::DownloadRecord {
+                id: 102,
                 url: "https://example.com/archive.tar.gz".into(),
                 path: std::path::PathBuf::from("/home/rover/Downloads/archive.tar.gz"),
                 received_bytes: 512,
@@ -1036,50 +1055,46 @@ fn download_toast_and_button_active_when_downloading(cx: &mut gpui::TestAppConte
                 complete: false,
                 canceled: false,
             });
-
-        assert_eq!(app.engine.downloads().len(), 1);
-        let active = app
-            .engine
-            .downloads()
-            .iter()
-            .any(|d| !d.complete && !d.canceled);
-        assert!(active);
-
-        // Context menus should now render the download toast overlay
-        let overlays = app.render_context_menus(theme, &[], cx);
+        app.surface_new_download(cx);
+        assert!(
+            app.downloads_bubble_open,
+            "a new download should open the bubble"
+        );
+        assert_eq!(app.surfaced_download_id, Some(102));
         assert_eq!(
-            overlays.len(),
+            app.render_context_menus(theme, &[], cx).len(),
             1,
-            "download toast overlay should be rendered when downloading"
+            "the recent-download bubble must render instead of a toast"
         );
 
-        // Dismissing the toast should prevent it from rendering
-        app.dismissed_download_toast_id = Some(101);
-        let overlays_after_dismiss = app.render_context_menus(theme, &[], cx);
-        assert_eq!(
-            overlays_after_dismiss.len(),
-            0,
-            "dismissed download toast must not render"
-        );
-
-        // The toolbar icon opens a compact bubble instead of the full page.
-        crate::plugins::set_downloads_enabled_for_test(true);
-        app.dismissed_download_toast_id = None;
-        app.downloads_bubble_open = true;
-        let overlays_with_bubble = app.render_context_menus(theme, &[], cx);
-        assert_eq!(
-            overlays_with_bubble.len(),
-            1,
-            "recent-download bubble must render and replace the toast"
-        );
+        // Progress/completion updates for the same id never re-open a bubble
+        // the user closed.
         app.downloads_bubble_open = false;
-        app.dismissed_download_toast_id = Some(101);
-        // The bubble plays a short close animation; once it finishes, neither
-        // the bubble nor the dismissed toast should render.
         app.downloads_bubble_was_open = false;
         app.downloads_bubble_closing = None;
+        app.surface_new_download(cx);
+        assert!(
+            !app.downloads_bubble_open,
+            "the same download id must not re-pop the bubble"
+        );
         assert_eq!(app.render_context_menus(theme, &[], cx).len(), 0);
+
+        // With the downloads plugin off, a new download pops nothing.
         crate::plugins::set_downloads_enabled_for_test(false);
+        app.engine
+            .push_download_test(crate::engine::DownloadRecord {
+                id: 103,
+                url: "https://example.com/disabled.zip".into(),
+                path: std::path::PathBuf::from("/home/rover/Downloads/disabled.zip"),
+                received_bytes: 128,
+                total_bytes: 256,
+                complete: false,
+                canceled: false,
+            });
+        app.surface_new_download(cx);
+        assert!(!app.downloads_bubble_open);
+        assert!(app.render_context_menus(theme, &[], cx).is_empty());
+        crate::plugins::set_downloads_enabled_for_test(true);
     });
 }
 

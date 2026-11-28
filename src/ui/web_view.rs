@@ -65,6 +65,7 @@ pub struct WebViewport {
     resize_source_image: Option<Arc<gpui_kit::RenderImage>>,
     resize_frame_handoff: ResizeFrameHandoff,
     image: Option<Arc<gpui_kit::RenderImage>>,
+    popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
     previous_image: Option<Arc<gpui_kit::RenderImage>>,
     transition_id: u64,
     transition_tab: Option<String>,
@@ -85,6 +86,8 @@ pub struct WebViewport {
     /// Peek viewports input focus from `peek_focused` instead of the split pane
     /// index and skip the card-edge chrome ring.
     peek_mode: bool,
+    /// Last dispatched `(x, y, modifier_bits, pressed_button)` to deduplicate high-rate pointer moves.
+    last_mouse_move: Option<(i32, i32, u8, Option<gpui_kit::MouseButton>)>,
 }
 
 impl WebViewport {
@@ -104,6 +107,7 @@ impl WebViewport {
             resize_source_image: None,
             resize_frame_handoff: ResizeFrameHandoff::default(),
             image: None,
+            popup: None,
             previous_image: None,
             transition_id: 0,
             transition_tab: None,
@@ -118,6 +122,7 @@ impl WebViewport {
             pinch_active: false,
             origin_override: None,
             peek_mode: false,
+            last_mouse_move: None,
         }
     }
 
@@ -151,6 +156,7 @@ impl WebViewport {
         self.scroll_motion.cancel();
         self.tab_id.clear();
         self.image = None;
+        self.popup = None;
         self.previous_image = None;
         self.resize_source_image = None;
         self.transition_tab = None;
@@ -308,9 +314,19 @@ impl WebViewport {
         std::mem::replace(&mut self.fullscreen, fullscreen) != fullscreen
     }
 
+    pub fn set_popup(
+        &mut self,
+        popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
+    ) -> bool {
+        let changed = self.popup != popup;
+        self.popup = popup;
+        changed
+    }
+
     /// Drops the previous tab's frame before an immediate cross-space jump.
     pub fn clear_transition_image(&mut self) -> bool {
         let changed = self.image.is_some()
+            || self.popup.is_some()
             || self.previous_image.is_some()
             || self.resize_source_image.is_some()
             || self.pinch_preview.is_some()
@@ -319,6 +335,7 @@ impl WebViewport {
         self.cancel_pinch();
         self.scroll_motion.cancel();
         self.image = None;
+        self.popup = None;
         self.previous_image = None;
         self.resize_source_image = None;
         self.transition_tab = None;

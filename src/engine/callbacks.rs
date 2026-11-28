@@ -1,6 +1,6 @@
 use super::*;
 
-const MAX_RECYCLED_FRAME_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RECYCLED_FRAME_BYTES: usize = 256 * 1024 * 1024;
 static RECYCLED_FRAME_PIXELS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
 fn recycle_frame_pixels(pixels: Vec<u8>) {
@@ -8,7 +8,7 @@ fn recycle_frame_pixels(pixels: Vec<u8>) {
         return;
     };
     let retained_bytes: usize = pool.iter().map(Vec::capacity).sum();
-    if pool.len() < 3 && pixels.capacity() <= MAX_RECYCLED_FRAME_BYTES - retained_bytes {
+    if pool.len() < 6 && pixels.capacity() <= MAX_RECYCLED_FRAME_BYTES - retained_bytes {
         pool.push(pixels);
     }
 }
@@ -374,6 +374,17 @@ cef::wrap_request_handler! {
             let (Some(frame), Some(request)) = (frame, request) else { return 0; };
             if frame.is_main() == 0 { return 0; }
             let url = CefStringUtf16::from(&request.url()).to_string();
+            if url.starts_with("file://")
+                && let Ok(events) = self.events.lock()
+                && events.last_file_drop.as_ref().is_some_and(|(tab, t)| {
+                    tab == &self.tab_id && t.elapsed() < std::time::Duration::from_millis(500)
+                })
+            {
+                let source = CefStringUtf16::from(&frame.url()).to_string();
+                if source.starts_with("http://") || source.starts_with("https://") {
+                    return 1;
+                }
+            }
             if url == super::panel_scheme::LIVE_SHARE_PICKER_URL {
                 let source = CefStringUtf16::from(&frame.url()).to_string();
                 if user_gesture != 0 && is_redirect == 0
@@ -695,6 +706,27 @@ cef::wrap_render_handler! {
             }
         }
 
+        fn on_popup_show(&self, _browser: Option<&mut Browser>, show: ::std::os::raw::c_int) {
+            let mut state = self.shared.lock().unwrap();
+            state.popup_visible = show != 0;
+            if show == 0 {
+                state.popup_rect = None;
+                state.popup_pending_image = None;
+            }
+            state.dirty = true;
+            drop(state);
+            let _ = self.paint_wake.try_send(());
+        }
+
+        fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            let Some(rect) = rect else { return; };
+            let mut state = self.shared.lock().unwrap();
+            state.popup_rect = Some((rect.x, rect.y, rect.width, rect.height));
+            state.dirty = true;
+            drop(state);
+            let _ = self.paint_wake.try_send(());
+        }
+
         fn on_paint(
             &self,
             _browser: Option<&mut Browser>,
@@ -704,11 +736,6 @@ cef::wrap_render_handler! {
             width: ::std::os::raw::c_int,
             height: ::std::os::raw::c_int,
         ) {
-            // Popup widgets (e.g. <select> dropdowns) arrive as separate PET_POPUP
-            // buffers; they must not replace the main view frame.
-            if type_ != PaintElementType::VIEW {
-                return;
-            }
             if width <= 0 || height <= 0 || buffer.is_null() {
                 return;
             }
@@ -724,6 +751,18 @@ cef::wrap_render_handler! {
                 let render_image =
                     Arc::new(RenderImage::with_recycled_pixels(frame, recycle_frame_pixels));
                 let mut state = self.shared.lock().unwrap();
+                if type_ == PaintElementType::POPUP {
+                    if state.popup_visible {
+                        state.popup_pending_image = Some(render_image);
+                        state.dirty = true;
+                    }
+                    drop(state);
+                    let _ = self.paint_wake.try_send(());
+                    return;
+                }
+                if type_ != PaintElementType::VIEW {
+                    return;
+                }
                 // OSR buffers are physical pixels; pane dimensions are DIPs.
                 // Compare consecutive buffers so HiDPI does not resample every paint.
                 let frame_size_changed = state.pending_image.as_ref().or(state.image.as_ref()).is_none_or(|image| {

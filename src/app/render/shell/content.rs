@@ -46,6 +46,7 @@ pub(super) fn render(
         .unwrap_or_else(|| active_tab_id_string.clone());
     let left_image = this.engine.get_image(&left_tab_id);
     let left_cursor = this.engine.get_cursor(&left_tab_id);
+    let left_popup = this.engine.get_popup(&left_tab_id);
     #[cfg(not(test))]
     let left_frame_matches_target = this
         .resize_drag
@@ -83,6 +84,7 @@ pub(super) fn render(
                 split_pair.is_some(),
                 left_edge_color,
             );
+            changed |= viewport.set_popup(left_popup);
             if changed {
                 cx.notify();
             }
@@ -92,6 +94,7 @@ pub(super) fn render(
     if let Some(right_tab_id) = right_tab_id {
         let right_image = this.engine.get_image(&right_tab_id);
         let right_cursor = this.engine.get_cursor(&right_tab_id);
+        let right_popup = this.engine.get_popup(&right_tab_id);
         #[cfg(not(test))]
         let right_frame_matches_target = this
             .resize_drag
@@ -119,6 +122,7 @@ pub(super) fn render(
                 true,
                 right_edge_color,
             );
+            changed |= viewport.set_popup(right_popup);
             if changed {
                 cx.notify();
             }
@@ -128,6 +132,7 @@ pub(super) fn render(
         if let Some(third_id) = pair.third.as_ref() {
             let image = this.engine.get_image(third_id);
             let cursor = this.engine.get_cursor(third_id);
+            let popup = this.engine.get_popup(third_id);
             #[cfg(not(test))]
             let frame_matches = this
                 .resize_drag
@@ -163,6 +168,7 @@ pub(super) fn render(
                     true,
                     edge_color,
                 );
+                changed |= viewport.set_popup(popup);
                 if changed {
                     cx.notify();
                 }
@@ -171,6 +177,7 @@ pub(super) fn render(
         if quad && let Some(fourth_id) = pair.fourth.as_ref() {
             let image = this.engine.get_image(fourth_id);
             let cursor = this.engine.get_cursor(fourth_id);
+            let popup = this.engine.get_popup(fourth_id);
             #[cfg(not(test))]
             let frame_matches = this
                 .resize_drag
@@ -198,6 +205,7 @@ pub(super) fn render(
                     true,
                     edge_color,
                 );
+                changed |= viewport.set_popup(popup);
                 if changed {
                     cx.notify();
                 }

@@ -261,7 +261,9 @@ pub(crate) struct Anarc {
     pub(super) downloads_bubble_was_open: bool,
     pub(super) downloads_bubble_closing: Option<u64>,
     pub(super) downloads_bubble_serial: u64,
-    pub(super) dismissed_download_toast_id: Option<u32>,
+    /// Last download id already surfaced to the user via the downloads bubble.
+    /// Seeded from restored history at startup so old records never pop the bubble.
+    pub(super) surfaced_download_id: Option<u32>,
     pub(crate) settings_section: SettingsSection,
     #[allow(dead_code)]
     pub(crate) last_spaces_mtime: std::sync::atomic::AtomicU64,

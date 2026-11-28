@@ -147,14 +147,19 @@ impl Engine {
         self.set_visible_tabs(&[tab_id]);
     }
     pub fn set_visible_tabs(&mut self, tab_ids: &[&str]) {
+        let unchanged = tab_ids
+            .iter()
+            .filter(|id| self.browsers.contains_key(**id))
+            .copied()
+            .eq(self.visible.iter().map(String::as_str));
+        if unchanged {
+            return;
+        }
         let next = tab_ids
             .iter()
             .filter(|id| self.browsers.contains_key(**id))
             .map(|id| (*id).to_owned())
             .collect::<Vec<_>>();
-        if self.visible == next {
-            return;
-        }
         let now = Instant::now();
         for previous in &self.visible {
             if !next.contains(previous) {
@@ -232,7 +237,13 @@ impl Engine {
             }
             if let Ok(mut state) = entry.state.lock() {
                 state.pending_image = None;
+                state.popup_visible = false;
+                state.popup_rect = None;
+                state.popup_pending_image = None;
                 if let Some(image) = state.image.take() {
+                    self.retired_images.push(image);
+                }
+                if let Some(image) = state.popup_image.take() {
                     self.retired_images.push(image);
                 }
                 if let Some(image) = state.favicon.take() {
@@ -362,9 +373,31 @@ impl Engine {
                 {
                     retired_images.push(previous);
                 }
+                if !state.popup_visible {
+                    state.popup_pending_image = None;
+                    if let Some(previous) = state.popup_image.take() {
+                        retired_images.push(previous);
+                    }
+                } else if let Some(popup_image) = state.popup_pending_image.take()
+                    && let Some(previous) = state.popup_image.replace(popup_image)
+                {
+                    retired_images.push(previous);
+                }
                 (state.image.clone(), state.cursor)
             })
             .unwrap_or_default()
+    }
+    /// Returns the active OSR popup image and DIP bounds `(x, y, width, height)` if visible.
+    pub fn get_popup(&self, tab_id: &str) -> Option<(Arc<RenderImage>, (i32, i32, i32, i32))> {
+        self.browsers.get(tab_id).and_then(|entry| {
+            entry.state.lock().ok().and_then(|state| {
+                if state.popup_visible {
+                    Some((state.popup_image.clone()?, state.popup_rect?))
+                } else {
+                    None
+                }
+            })
+        })
     }
 
     pub fn get_selected_text(&self, tab_id: &str) -> Option<String> {
@@ -577,13 +610,26 @@ impl Engine {
         }
     }
 
-    pub fn send_drag_drop_files(
-        &self,
+    pub fn begin_file_drag(
+        &mut self,
         tab_id: &str,
         file_paths: &[std::path::PathBuf],
         x: i32,
         y: i32,
-    ) {
+    ) -> bool {
+        let ops = DragOperationsMask::from(
+            cef::sys::cef_drag_operations_mask_t::DRAG_OPERATION_EVERY,
+        );
+        let event = MouseEvent { x, y, modifiers: 0 };
+        if self.active_file_drag_tab.as_deref() == Some(tab_id) {
+            if let Some(entry) = self.browsers.get(tab_id)
+                && let Some(host) = entry.browser.host()
+            {
+                host.drag_target_drag_over(Some(&event), ops);
+            }
+            return false;
+        }
+        self.cancel_file_drag();
         if let Some(entry) = self.browsers.get(tab_id)
             && let Some(host) = entry.browser.host()
             && let Some(mut drag_data) = cef::drag_data_create()
@@ -597,15 +643,59 @@ impl Engine {
                     );
                 }
             }
-            let event = MouseEvent { x, y, modifiers: 0 };
-            let ops = DragOperationsMask::from(
-                cef::sys::cef_drag_operations_mask_t::DRAG_OPERATION_EVERY,
-            );
             host.drag_target_drag_enter(Some(&mut drag_data), Some(&event), ops);
+            host.drag_target_drag_over(Some(&event), ops);
+            self.active_file_drag_tab = Some(tab_id.to_owned());
+            return true;
+        }
+        false
+    }
+
+    pub fn finish_file_drag(&mut self, tab_id: &str, x: i32, y: i32) {
+        if self.active_file_drag_tab.as_deref() != Some(tab_id) {
+            return;
+        }
+        self.active_file_drag_tab = None;
+        let ops = DragOperationsMask::from(
+            cef::sys::cef_drag_operations_mask_t::DRAG_OPERATION_EVERY,
+        );
+        let event = MouseEvent { x, y, modifiers: 0 };
+        if let Some(entry) = self.browsers.get(tab_id)
+            && let Some(host) = entry.browser.host()
+        {
+            if let Ok(mut events) = self.events.lock() {
+                events.last_file_drop = Some((tab_id.to_owned(), std::time::Instant::now()));
+            }
             host.drag_target_drag_over(Some(&event), ops);
             host.drag_target_drop(Some(&event));
             host.drag_source_ended_at(x, y, ops);
             let _ = self.ui_update_wake.try_send(());
         }
+    }
+
+    pub fn cancel_file_drag(&mut self) {
+        let Some(tab_id) = self.active_file_drag_tab.take() else {
+            return;
+        };
+        let ops = DragOperationsMask::from(
+            cef::sys::cef_drag_operations_mask_t::DRAG_OPERATION_EVERY,
+        );
+        if let Some(entry) = self.browsers.get(&tab_id)
+            && let Some(host) = entry.browser.host()
+        {
+            host.drag_target_drag_leave();
+            host.drag_source_ended_at(0, 0, ops);
+        }
+    }
+
+    pub fn send_drag_drop_files(
+        &mut self,
+        tab_id: &str,
+        file_paths: &[std::path::PathBuf],
+        x: i32,
+        y: i32,
+    ) {
+        self.begin_file_drag(tab_id, file_paths, x, y);
+        self.finish_file_drag(tab_id, x, y);
     }
 }

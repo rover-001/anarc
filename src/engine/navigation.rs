@@ -31,7 +31,7 @@ impl Engine {
 
     /// Start a download from a user action (e.g. "Save link as..." in the web
     /// context menu). CEF routes the request through `DownloadHandler`, which
-    /// records it for the Downloads page and progress toast.
+    /// records it for the Downloads page and recent-downloads bubble.
     pub fn start_download(&self, tab_id: &str, url: &str) -> bool {
         let Some(browser) = self.browsers.get(tab_id).map(|entry| entry.browser.clone()) else {
             return false;

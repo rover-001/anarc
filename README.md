@@ -52,7 +52,7 @@ Most Linux browsers give you tabs and a toolbar. Anarc gives you a **workspace**
 | 🛡️ **Shield** | Blocks ads and trackers with uBlock Origin–compatible filter lists and cosmetic element hiding, strips YouTube ad overlays, and upgrades eligible HTTP URLs to HTTPS. Toggle globally or per tab with `Ctrl+Shift+B`. |
 | 📖 **Reader mode** | Clean, distraction-free reading with `Ctrl+Alt+R`. |
 | 🔖 **Bookmark import** | Bring your bookmarks from Chrome, Chromium, Brave, and Edge. |
-| ⬇️ **Downloads** | A Chromium-style recent-download bubble from the toolbar icon (rows can be dragged onto a page to upload them), a full downloads page, an active-download badge, and progress toasts. |
+| ⬇️ **Downloads** | A Chromium-style recent-download bubble from the toolbar icon that opens automatically on a new download (rows can be dragged onto a page to upload them), a full downloads page, and an active-download badge. |
 | ⚙️ **Settings** | General, Appearance, Shortcuts (with a full in-app reference), and Plugins. |
 | 🧩 **Plugin packs** | Themes, site styles, search engines, and extensions. Sandboxed WebAssembly plugins with the optional `wasm-plugins` build feature, and Ed25519-signed, verifiable packages. |
 

@@ -382,7 +382,7 @@ impl Anarc {
             downloads_bubble_was_open: false,
             downloads_bubble_closing: None,
             downloads_bubble_serial: 0,
-            dismissed_download_toast_id: None,
+            surfaced_download_id: None,
             settings_section: SettingsSection::default(),
             last_spaces_mtime: std::sync::atomic::AtomicU64::new(
                 crate::persist::spaces_mtime()
@@ -406,8 +406,9 @@ impl Anarc {
             #[cfg(not(test))]
             cef_task_started: false,
         };
-        // Records restored from disk are history, not a fresh completion.
-        app.dismissed_download_toast_id = app.engine.downloads().last().map(|record| record.id);
+        // Records restored from disk are history, not a fresh download; never
+        // pop the bubble for them.
+        app.surfaced_download_id = app.engine.downloads().last().map(|record| record.id);
         app.plugins.emit(
             "app.ready",
             crate::plugin::EventMode::Parallel,
@@ -419,6 +420,29 @@ impl Anarc {
         app.focus_browser(window, cx);
         app
     }
+    /// Surface a newly started download by opening the compact recent-downloads
+    /// bubble in place of the old toast notification. The bubble keeps the file
+    /// draggable straight into a web page. Progress/completion updates for the
+    /// same download id never re-open a bubble the user closed.
+    pub(crate) fn surface_new_download(&mut self, cx: &mut Context<Self>) {
+        if !crate::plugins::downloads_enabled() {
+            return;
+        }
+        let Some(latest_id) = self.engine.downloads().last().map(|record| record.id) else {
+            return;
+        };
+        if self.surfaced_download_id == Some(latest_id) {
+            return;
+        }
+        self.surfaced_download_id = Some(latest_id);
+        // The full Downloads page already shows progress; don't cover it.
+        if self.app_page != Some(AppPage::Downloads) {
+            self.downloads_bubble_open = true;
+            self.plugins_menu_open = false;
+        }
+        cx.notify();
+    }
+
     pub(crate) fn close_app_page(&mut self) {
         self.app_page = None;
     }
@@ -696,15 +720,19 @@ impl Anarc {
         self.web_context_menu = None;
         self.theme_editor = None;
         window.focus(&self.browser_focus_handle, cx);
+        let tab_id = self.focused_tab_id().to_string();
         if let Some(pair) = self.current_split_pair() {
-            for tab_id in pair.panes() {
-                self.engine.set_focus(tab_id, false);
+            for pane_id in pair.panes() {
+                if pane_id != tab_id {
+                    self.engine.set_focus(pane_id, false);
+                }
             }
         }
-        if let Some(peek_id) = self.peek.as_ref().map(|peek| peek.id.clone()) {
+        if let Some(peek_id) = self.peek.as_ref().map(|peek| peek.id.clone())
+            && peek_id != tab_id
+        {
             self.engine.set_focus(&peek_id, false);
         }
-        let tab_id = self.focused_tab_id().to_string();
         self.engine.set_focus(&tab_id, true);
     }
     pub(in crate::app) fn focused_tab_id(&self) -> &str {

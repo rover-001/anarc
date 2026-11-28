@@ -49,12 +49,15 @@ struct EngineEvents {
     pending_popup_states: Vec<(String, Arc<Mutex<BrowserSharedState>>)>,
     fullscreen: Vec<(String, bool)>,
     downloads: Vec<DownloadRecord>,
-    /// Set whenever a download starts or changes so the render loop repaints
-    /// the progress toast and the Downloads page even when no plugin event fires.
+    /// Set whenever a download starts or changes so the render loop surfaces a
+    /// new download in the bubble and repaints it even without a plugin event.
     downloads_dirty: bool,
     created: Vec<(String, Browser)>,
     plugin_events: Vec<(String, String)>,
     close_requests: Vec<String>,
+    /// Last tab that received a file drop, used to suppress fallback `file://`
+    /// navigation if a web page dropzone rejects/misses the drop.
+    last_file_drop: Option<(String, std::time::Instant)>,
     /// Counts CEF close-request echoes expected from app-initiated
     /// `close_browser` calls. Each echo is consumed once so it cannot close the
     /// same tab twice (which re-unloads pinned tabs and cascades into opening
@@ -598,6 +601,8 @@ cef::wrap_app! {
                         "enable-gpu-rasterization",
                         "ignore-gpu-blocklist",
                         "enable-zero-copy",
+                        "disable-gpu-vsync",
+                        "disable-frame-rate-limit",
                     ] {
                         let name = CefString::from(name);
                         command_line.append_switch(Some(&name));
@@ -658,6 +663,14 @@ pub struct BrowserSharedState {
     /// Latest CEF frame awaiting handoff to GPUI. Only the UI may publish it
     /// as `image`, so replacing this slot never leaves an atlas entry behind.
     pub pending_image: Option<Arc<RenderImage>>,
+    /// Whether an OSR popup widget (e.g. `<select>` dropdown) is currently open.
+    pub popup_visible: bool,
+    /// Popup bounds in view DIP coordinates `(x, y, width, height)` from `on_popup_size`.
+    pub popup_rect: Option<(i32, i32, i32, i32)>,
+    /// Published OSR popup image currently displayed over the viewport.
+    pub popup_image: Option<Arc<RenderImage>>,
+    /// Latest OSR popup frame awaiting handoff to GPUI.
+    pub popup_pending_image: Option<Arc<RenderImage>>,
     pub title: Option<String>,
     pub url: Option<String>,
     pub is_loading: bool,
@@ -714,6 +727,10 @@ pub(super) fn new_shared_state(
         dirty: false,
         root_dirty: false,
         pending_image: None,
+        popup_visible: false,
+        popup_rect: None,
+        popup_image: None,
+        popup_pending_image: None,
         title: None,
         url: None,
         is_loading: true,
@@ -807,6 +824,8 @@ pub struct Engine {
     /// Names the browsers CEF creates for page popups so their ids stay unique
     /// without the app having to know about them ahead of time.
     popup_serial: Arc<std::sync::atomic::AtomicU64>,
+    /// Tab currently receiving an active file drag (`drag_target_drag_enter` sent).
+    active_file_drag_tab: Option<String>,
     devtools: Mutex<devtools::DevToolsManager>,
     agent_state: Arc<Mutex<crate::agent::plugin::AgentState>>,
     agent_receiver: async_channel::Receiver<(

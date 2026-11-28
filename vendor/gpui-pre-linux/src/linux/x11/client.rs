@@ -2010,19 +2010,23 @@ impl X11ClientState {
                 // Ideally this would be re-queried when the window changes screens, but there
                 // doesn't seem to be an efficient / straightforward way to do this. Should also be
                 // updated when screen configurations change.
-                let mode_info = screen_resources.crtcs.iter().find_map(|crtc| {
-                    let crtc_info = self
-                        .xcb_connection
-                        .randr_get_crtc_info(*crtc, x11rb::CURRENT_TIME)
-                        .ok()?
-                        .reply()
-                        .ok()?;
+                let mode_info = screen_resources
+                    .crtcs
+                    .iter()
+                    .filter_map(|crtc| {
+                        let crtc_info = self
+                            .xcb_connection
+                            .randr_get_crtc_info(*crtc, x11rb::CURRENT_TIME)
+                            .ok()?
+                            .reply()
+                            .ok()?;
 
-                    screen_resources
-                        .modes
-                        .iter()
-                        .find(|m| m.id == crtc_info.mode)
-                });
+                        screen_resources
+                            .modes
+                            .iter()
+                            .find(|m| m.id == crtc_info.mode)
+                    })
+                    .min_by_key(|m| mode_refresh_rate(m));
                 let refresh_rate = match mode_info {
                     Some(mode_info) => mode_refresh_rate(mode_info),
                     None => {

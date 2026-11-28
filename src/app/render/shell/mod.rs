@@ -723,6 +723,7 @@ impl Anarc {
             );
             let image = self.engine.get_image(&peek.id);
             let cursor = self.engine.get_cursor(&peek.id);
+            let popup = self.engine.get_popup(&peek.id);
             self.peek_web_viewport.update(cx, |viewport, cx| {
                 let mut changed = viewport.set_theme(theme);
                 changed |= viewport.set_peek_mode(true);
@@ -739,6 +740,7 @@ impl Anarc {
                     false,
                     None,
                 );
+                changed |= viewport.set_popup(popup);
                 if changed {
                     cx.notify();
                 }
@@ -914,6 +916,7 @@ impl Anarc {
         if let Some(tab_id) = self.fullscreen_tab.clone() {
             let image = self.engine.get_image(&tab_id);
             let cursor = self.engine.get_cursor(&tab_id);
+            let popup = self.engine.get_popup(&tab_id);
             self.web_viewport.update(cx, |viewport, cx| {
                 let mut changed = viewport.set_theme(theme);
                 changed |= viewport.set_fullscreen(true);
@@ -928,6 +931,7 @@ impl Anarc {
                     false,
                     None,
                 );
+                changed |= viewport.set_popup(popup);
                 if changed {
                     cx.notify();
                 }

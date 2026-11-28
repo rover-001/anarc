@@ -1,4 +1,4 @@
-//! Context menu, toolbar popover, and download toast/bubble overlays.
+//! Context menu, toolbar popover, and download bubble overlays.
 
 mod downloads_overlay;
 mod plugins_menu;
@@ -111,9 +111,6 @@ impl Anarc {
             overlays.push(el);
         }
         let downloads = self.engine.downloads();
-        if let Some(el) = self.render_download_toast(theme, &downloads, cx) {
-            overlays.push(el);
-        }
         if let Some(el) = self.render_downloads_bubble(theme, &downloads, cx) {
             overlays.push(el);
         }

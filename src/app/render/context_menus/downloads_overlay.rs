@@ -1,4 +1,4 @@
-//! Download completion toast, recent-downloads bubble, and drag-out payload.
+//! Recent-downloads bubble and its drag-out payload.
 
 use super::dismiss_backdrop;
 use super::super::*;
@@ -65,177 +65,6 @@ impl Render for DownloadFileDragGhost {
 }
 
 impl Anarc {
-    pub(super) fn render_download_toast(
-        &mut self,
-        theme: visual::SpaceTheme,
-        downloads: &[engine::DownloadRecord],
-        cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::AnyElement> {
-        let latest = downloads.last()?;
-        let is_active = !latest.complete && !latest.canceled;
-        let show_toast = (is_active || latest.complete)
-            && self.dismissed_download_toast_id != Some(latest.id)
-            && self.app_page != Some(AppPage::Downloads)
-            && !self.downloads_bubble_open;
-        if !show_toast {
-            return None;
-        }
-        let filename = latest
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "download".to_owned());
-        let download_id = latest.id;
-        let is_complete = latest.complete;
-        let pct = if latest.total_bytes > 0 {
-            (latest.received_bytes as f32 / latest.total_bytes as f32).clamp(0.0, 1.0)
-        } else if is_complete {
-            1.0
-        } else {
-            0.0
-        };
-        let status_text = if is_complete {
-            "Download complete · Saved to ~/Downloads".to_string()
-        } else if latest.total_bytes > 0 {
-            format!(
-                "Downloading... {} / {}",
-                ui::app_pages::format_bytes(latest.received_bytes),
-                ui::app_pages::format_bytes(latest.total_bytes)
-            )
-        } else {
-            format!(
-                "Downloading... {}",
-                ui::app_pages::format_bytes(latest.received_bytes)
-            )
-        };
-        let bar_width = 250.0 * UI_SCALE;
-        let fill_width = (bar_width * pct).max(if is_active { 4.0 } else { 0.0 });
-
-        let toast = div()
-            .id("download-toast")
-            .occlude()
-            .absolute()
-            .top(px(visual::active_topbar_height() + 4.0 * UI_SCALE))
-            .right(px(8.0 * UI_SCALE))
-            .w(px(280.0 * UI_SCALE))
-            .bg(rgb(visual::panel_surface(theme.surface)))
-            .border_1()
-            .border_color(rgb(if is_active {
-                theme.accent
-            } else {
-                theme.border
-            }))
-            .rounded_xl()
-            .p_3()
-            .shadow_lg()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .active(|s| s.opacity(0.92))
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.app_page = Some(AppPage::Downloads);
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(Icon::new(IconName::Download).text_color(rgb(
-                                if is_complete { 0x76d7b2 } else { theme.accent },
-                            )))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme.text))
-                                    .child(if is_complete {
-                                        "Download Complete"
-                                    } else {
-                                        "Download Started"
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("dismiss-download-toast")
-                            .px_1()
-                            .py_0p5()
-                            .rounded_md()
-                            .hover(move |s| {
-                                s.bg(crate::ui::visual::translucent_surface(
-                                    theme.surface_hover,
-                                    0x40,
-                                ))
-                            })
-                            .active(|s| s.opacity(0.8))
-                            .cursor_pointer()
-                            .text_color(rgb(visual::panel_muted(theme)))
-                            .text_xs()
-                            .child("✕")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.dismissed_download_toast_id = Some(download_id);
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme.text))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(filename),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(if is_complete { 0x76d7b2 } else { theme.muted }))
-                    .child(status_text),
-            )
-            .when(!is_complete, |parent| {
-                parent.child(
-                    div()
-                        .w(px(bar_width))
-                        .h(px(4.0 * UI_SCALE))
-                        .rounded_full()
-                        .bg(rgb(theme.border))
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .rounded_full()
-                                .bg(rgb(theme.accent))
-                                .w(px(fill_width)),
-                        ),
-                )
-            });
-
-        let toast = toast.with_spring(
-            format!("download-toast-entrance-{download_id}"),
-            ui::motion::popover().enter(),
-            |toast, progress| {
-                let p = ui::motion::clamp_percentage(progress);
-                toast
-                    .top(px(
-                        visual::active_topbar_height() + (4.0 - 8.0 * (1.0 - p)) * UI_SCALE,
-                    ))
-                    .opacity(p)
-            },
-        );
-        Some(toast.into_any_element())
-    }
-
     pub(super) fn render_downloads_bubble(
         &mut self,
         theme: visual::SpaceTheme,
@@ -279,13 +108,46 @@ impl Anarc {
         // The dismiss layer covers the page, so it is the drop target
         // for a file dragged out of the bubble (the WebViewport's own
         // file-drop listener is occluded while the bubble is open).
+        let dismiss_entity = cx.entity().downgrade();
         let dismiss = dismiss_backdrop(
             "downloads-bubble-dismiss",
             |this, _, _| {
                 this.downloads_bubble_open = false;
+                this.engine.cancel_file_drag();
             },
             cx,
         )
+        .on_drag_move::<DownloadFileDrag>(move |event, _, cx| {
+            let Some(entity) = dismiss_entity.upgrade() else {
+                return;
+            };
+            let drag_path = event.drag(cx).path.clone();
+            let pos = event.event.position;
+            let _ = entity.update(cx, |this, _| {
+                let sidebar_width = if visual::active_layout_preset()
+                    .as_ref()
+                    .and_then(|preset| preset.sidebar_side.as_deref())
+                    == Some("right")
+                {
+                    0.0
+                } else {
+                    this.effective_sidebar_width()
+                };
+                let x = (f32::from(pos.x)
+                    - sidebar_width
+                    - crate::app::CONTENT_BEZEL_X)
+                    .max(0.0) as i32;
+                let y = (f32::from(pos.y) - visual::active_topbar_height())
+                    .max(0.0) as i32;
+                let tab_id = this.focused_tab_id().to_string();
+                this.engine.begin_file_drag(
+                    &tab_id,
+                    std::slice::from_ref(&drag_path),
+                    x,
+                    y,
+                );
+            });
+        })
         .on_drop(cx.listener(|this, drag: &DownloadFileDrag, window, cx| {
             let sidebar_width = if visual::active_layout_preset()
                 .as_ref()
@@ -301,11 +163,28 @@ impl Anarc {
                 .max(0.0) as i32;
             let y = (f32::from(position.y) - visual::active_topbar_height()).max(0.0) as i32;
             let tab_id = this.focused_tab_id().to_string();
-            this.engine
-                .send_drag_drop_files(&tab_id, std::slice::from_ref(&drag.path), x, y);
+            let entered_now = this.engine.begin_file_drag(
+                &tab_id,
+                std::slice::from_ref(&drag.path),
+                x,
+                y,
+            );
             this.downloads_bubble_open = false;
             cx.stop_propagation();
             cx.notify();
+            if entered_now {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(50))
+                        .await;
+                    let _ = this.update(cx, |this, _| {
+                        this.engine.finish_file_drag(&tab_id, x, y);
+                    });
+                })
+                .detach();
+            } else {
+                this.engine.finish_file_drag(&tab_id, x, y);
+            }
         }));
 
         let mut list = div().w_full().flex().flex_col().gap_1();

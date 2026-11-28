@@ -7,11 +7,22 @@ use crate::ui::split_view::frame_logical_size;
 use super::pinch::clamp_pinch_offset;
 use super::*;
 
+fn light_ui_mode() -> Option<&'static str> {
+    static MODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    MODE.get_or_init(|| std::env::var("ANARC_LIGHT_UI").ok())
+        .as_deref()
+}
+
+fn no_image_probe() -> bool {
+    static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PROBE.get_or_init(|| std::env::var_os("ANARC_NO_IMAGE").is_some())
+}
+
 impl Render for WebViewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // TEMPORARY probe: ANARC_LIGHT_UI=3 misses the listener plumbing,
         // ANARC_LIGHT_UI=4 renders an empty surface.
-        if let Ok(mode) = std::env::var("ANARC_LIGHT_UI") {
+        if let Some(mode) = light_ui_mode() {
             if mode == "4" {
                 return div().size_full().into_any_element();
             }
@@ -171,8 +182,8 @@ impl Render for WebViewport {
                 };
             }
         }
-        if self.retired_images.len() > 2 {
-            let to_drop = self.retired_images.len() - 2;
+        if self.retired_images.len() > 1 {
+            let to_drop = self.retired_images.len() - 1;
             for image in self.retired_images.drain(..to_drop) {
                 let _ = window.drop_image(image);
             }
@@ -273,7 +284,12 @@ impl Render for WebViewport {
             .relative()
             .track_focus(&self.focus_handle)
             .size_full()
-            .bg(crate::ui::visual::translucent_surface(self.drag_edge_color.unwrap_or(self.theme.surface), 0x30))
+            .when(self.image.is_none() || self.drag_edge_color.is_some(), |el| {
+                el.bg(crate::ui::visual::translucent_surface(
+                    self.drag_edge_color.unwrap_or(self.theme.surface),
+                    0x30,
+                ))
+            })
             .rounded_tl(corner_radii.top_left)
             .rounded_tr(corner_radii.top_right)
             .rounded_br(corner_radii.bottom_right)
@@ -717,6 +733,16 @@ impl Render for WebViewport {
                         fullscreen,
                         origin_override,
                     ));
+                    let mod_bits = (event.modifiers.control as u8)
+                        | ((event.modifiers.alt as u8) << 1)
+                        | ((event.modifiers.shift as u8) << 2)
+                        | ((event.modifiers.platform as u8) << 3)
+                        | ((event.modifiers.function as u8) << 4);
+                    let move_key = (x, y, mod_bits, event.pressed_button);
+                    if this.last_mouse_move == Some(move_key) {
+                        return;
+                    }
+                    this.last_mouse_move = Some(move_key);
                     parent_move
                         .update(cx, |this, _| {
                             this.engine.send_mouse_move(
@@ -743,7 +769,8 @@ impl Render for WebViewport {
                         .ok();
                 }),
             )
-            .on_mouse_exit(cx.listener(move |_, _, _, cx| {
+            .on_mouse_exit(cx.listener(move |this, _, _, cx| {
+                this.last_mouse_move = None;
                 parent_exit
                     .update(cx, |this, _| {
                         this.engine.send_mouse_move(
@@ -875,9 +902,31 @@ impl Render for WebViewport {
                         fullscreen,
                         origin_override,
                     ));
-                    let _ = drop_parent.update(cx, |this, _| {
-                        this.engine.send_drag_drop_files(&drop_tab_id, &paths, x, y);
-                    });
+                    let parent = drop_parent.clone();
+                    let tab_id = drop_tab_id.clone();
+                    let entered_now = parent
+                        .update(cx, |this, _| {
+                            this.engine.begin_file_drag(&tab_id, &paths, x, y)
+                        })
+                        .unwrap_or(false);
+                    if entered_now {
+                        // Give Blink's renderer an async turn to process dragenter/dragover
+                        // (e.preventDefault) before dispatching drop, so web dropzones accept
+                        // the upload instead of navigating to file://.
+                        cx.spawn(async move |_, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(50))
+                                .await;
+                            let _ = parent.update(cx, |this, _| {
+                                this.engine.finish_file_drag(&tab_id, x, y);
+                            });
+                        })
+                        .detach();
+                    } else {
+                        let _ = parent.update(cx, |this, _| {
+                            this.engine.finish_file_drag(&tab_id, x, y);
+                        });
+                    }
                 }),
             );
 
@@ -940,7 +989,7 @@ impl Render for WebViewport {
         }
 
         // TEMPORARY A/B probe: ANARC_NO_IMAGE=1 skips the per-frame texture upload.
-        if std::env::var_os("ANARC_NO_IMAGE").is_some() {
+        if no_image_probe() {
             return viewport.child(div().size_full().bg(rgb(0x101010))).into_any_element();
         }
         if let Some(image) = self.image.clone() {
@@ -958,14 +1007,14 @@ impl Render for WebViewport {
                 let factor = preview.scale as f32;
                 let (offset_x, offset_y) =
                     clamp_pinch_offset(preview.offset, factor, (width, height));
-                browser_frame(image, corner_radii)
+                browser_frame(image, Corners::default())
                     .absolute()
                     .top(px(offset_y.min(0.0)))
                     .left(px(offset_x.min(0.0)))
                     .w(px(width * factor))
                     .h(px(height * factor))
             } else {
-                browser_frame(image, corner_radii).size_full()
+                browser_frame(image, Corners::default()).size_full()
             };
             let current = if transitioning {
                 div()
@@ -985,6 +1034,21 @@ impl Render for WebViewport {
                 current.into_any_element()
             };
             viewport = viewport.child(current);
+        }
+
+        if let Some((popup_image, (popup_x, popup_y, popup_w, popup_h))) = self.popup.clone()
+            && popup_w > 0
+            && popup_h > 0
+        {
+            viewport = viewport.child(
+                div()
+                    .absolute()
+                    .left(px(popup_x as f32))
+                    .top(px(popup_y as f32))
+                    .w(px(popup_w as f32))
+                    .h(px(popup_h as f32))
+                    .child(browser_frame(popup_image, Corners::default()).size_full()),
+            );
         }
 
         let cursors = crate::app::live_cursor::get_active_peer_cursors();
@@ -1060,7 +1124,7 @@ impl Render for WebViewport {
             }
         }
 
-        if cx.has_active_drag() && !peek_mode && !self.fullscreen {
+        if cx.has_active_drag_of::<TabDrag>() && !peek_mode && !self.fullscreen {
             viewport = viewport.child(
                 div()
                     .absolute()

@@ -1317,13 +1317,24 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     }
 
     let sprite = load_poly_sprite(input.sprite_id);
-    let distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
     var color = sample;
     if (sprite.grayscale != 0u) {
         let grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
         color = vec4<f32>(vec3<f32>(grayscale), sample.a);
     }
+    let no_corner_radii = all(
+        vec4<f32>(
+            sprite.corner_radii.top_left,
+            sprite.corner_radii.top_right,
+            sprite.corner_radii.bottom_right,
+            sprite.corner_radii.bottom_left,
+        ) == vec4<f32>(0.0)
+    );
+    if (no_corner_radii) {
+        return blend_color(color, sprite.opacity);
+    }
+    let distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
     return blend_color(color, sprite.opacity * saturate(0.5 - distance));
 }
 

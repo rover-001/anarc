@@ -38,6 +38,7 @@ impl Engine {
             https_state: Arc::new(Mutex::new(HttpsFirstState::default())),
             panel_packages: crate::plugin::new_panel_registry(),
             popup_serial: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            active_file_drag_tab: None,
             devtools: Mutex::new(devtools::DevToolsManager::new()),
             agent_state: Arc::new(Mutex::new(crate::agent::plugin::AgentState::default())),
             agent_receiver,

@@ -217,6 +217,7 @@ impl Render for Anarc {
                                 cx.notify();
                             }
                             if this.engine.take_downloads_dirty() {
+                                this.surface_new_download(cx);
                                 cx.notify();
                             }
                             let popups = this.engine.take_popups();
@@ -832,12 +833,16 @@ impl Render for Anarc {
             let _ = _window.drop_image(retired);
         }
 
+        static LIGHT_UI_MODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let light_ui = LIGHT_UI_MODE
+            .get_or_init(|| std::env::var("ANARC_LIGHT_UI").ok())
+            .as_deref();
         // TEMPORARY probe: ANARC_LIGHT_UI=2 renders nothing at all.
-        if std::env::var("ANARC_LIGHT_UI").as_deref() == Ok("2") {
+        if light_ui == Some("2") {
             return div().size_full().into_any_element();
         }
         // TEMPORARY probe: ANARC_LIGHT_UI=1 renders only the browser surface.
-        if std::env::var_os("ANARC_LIGHT_UI").is_some() {
+        if light_ui.is_some() {
             return div()
                 .size_full()
                 .child(
@@ -1165,6 +1170,7 @@ impl Anarc {
         if dirty_tabs.contains(&visible_ids[0].as_str()) {
             let first_tab = visible_ids[0].clone();
             let (image, cursor) = self.engine.take_viewport_frame(&first_tab, &mut retired_images);
+            let popup = self.engine.get_popup(&first_tab);
             let frame_matches_target = self
                 .resize_drag
                 .target_size(&first_tab)
@@ -1173,13 +1179,15 @@ impl Anarc {
                 .resize_drag
                 .edge_color_until_frame(&first_tab, frame_matches_target);
             self.web_viewport.update(cx, |viewport, cx| {
-                if viewport.update_frame(
+                let mut changed = viewport.update_frame(
                     first_tab.clone(),
                     image,
                     cursor,
                     std::mem::take(&mut retired_images),
                     edge_color,
-                ) {
+                );
+                changed |= viewport.set_popup(popup);
+                if changed {
                     cx.notify();
                 }
             });
@@ -1194,18 +1202,21 @@ impl Anarc {
                 let (image, cursor) = self
                     .engine
                     .take_viewport_frame(pane_tab, &mut retired_images);
+                let popup = self.engine.get_popup(pane_tab);
                 let viewport = match pane_index {
                     1 => &self.second_web_viewport,
                     2 => &self.third_web_viewport,
                     _ => &self.fourth_web_viewport,
                 };
                 viewport.update(cx, |viewport, cx| {
-                    if viewport.set_content(
+                    let mut changed = viewport.set_content(
                         pane_tab.clone(),
                         image,
                         cursor,
                         std::mem::take(&mut retired_images),
-                    ) {
+                    );
+                    changed |= viewport.set_popup(popup);
+                    if changed {
                         cx.notify();
                     }
                 });
@@ -1213,13 +1224,16 @@ impl Anarc {
         }
         if let Some(peek_id) = peek_id.filter(|id| dirty_tabs.contains(id)) {
             let (image, cursor) = self.engine.take_viewport_frame(peek_id, &mut retired_images);
+            let popup = self.engine.get_popup(peek_id);
             self.peek_web_viewport.update(cx, |viewport, cx| {
-                if viewport.set_content(
+                let mut changed = viewport.set_content(
                     peek_id.to_owned(),
                     image,
                     cursor,
                     std::mem::take(&mut retired_images),
-                ) {
+                );
+                changed |= viewport.set_popup(popup);
+                if changed {
                     cx.notify();
                 }
             });

@@ -774,7 +774,8 @@ impl X11WindowState {
                     // If the window appearance changes, then the renderer will get updated
                     // too
                     transparent: false,
-                    preferred_present_mode: None,
+                    // Prefer Mailbox to avoid blocking on vsync; falls back to FIFO if unsupported.
+                    preferred_present_mode: Some(gpui_wgpu::wgpu::PresentMode::Mailbox),
                 };
                 WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
             };
