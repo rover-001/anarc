@@ -1,5 +1,7 @@
 use super::*;
 
+pub type PopupFrame = (Arc<RenderImage>, (i32, i32, i32, i32));
+
 impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_browser(
@@ -388,7 +390,7 @@ impl Engine {
             .unwrap_or_default()
     }
     /// Returns the active OSR popup image and DIP bounds `(x, y, width, height)` if visible.
-    pub fn get_popup(&self, tab_id: &str) -> Option<(Arc<RenderImage>, (i32, i32, i32, i32))> {
+    pub fn get_popup(&self, tab_id: &str) -> Option<PopupFrame> {
         self.browsers.get(tab_id).and_then(|entry| {
             entry.state.lock().ok().and_then(|state| {
                 if state.popup_visible {

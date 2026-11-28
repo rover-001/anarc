@@ -30,6 +30,8 @@ pub fn wheel_scroll_scale() -> f32 {
 /// sideways; with live resizing the final frame differs by a few pixels, so swap directly.
 const RESIZE_RELEASE_CROSSFADE: bool = false;
 
+type PopupFrame = (Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32));
+
 #[derive(Default)]
 struct ResizeFrameHandoff {
     retaining_old_frame: bool,
@@ -65,7 +67,7 @@ pub struct WebViewport {
     resize_source_image: Option<Arc<gpui_kit::RenderImage>>,
     resize_frame_handoff: ResizeFrameHandoff,
     image: Option<Arc<gpui_kit::RenderImage>>,
-    popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
+    popup: Option<PopupFrame>,
     previous_image: Option<Arc<gpui_kit::RenderImage>>,
     transition_id: u64,
     transition_tab: Option<String>,
@@ -314,10 +316,7 @@ impl WebViewport {
         std::mem::replace(&mut self.fullscreen, fullscreen) != fullscreen
     }
 
-    pub fn set_popup(
-        &mut self,
-        popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
-    ) -> bool {
+    pub fn set_popup(&mut self, popup: Option<PopupFrame>) -> bool {
         let changed = self.popup != popup;
         self.popup = popup;
         changed

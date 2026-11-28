@@ -1007,14 +1007,14 @@ impl Render for WebViewport {
                 let factor = preview.scale as f32;
                 let (offset_x, offset_y) =
                     clamp_pinch_offset(preview.offset, factor, (width, height));
-                browser_frame(image, Corners::default())
+                browser_frame(image, corner_radii)
                     .absolute()
                     .top(px(offset_y.min(0.0)))
                     .left(px(offset_x.min(0.0)))
                     .w(px(width * factor))
                     .h(px(height * factor))
             } else {
-                browser_frame(image, Corners::default()).size_full()
+                browser_frame(image, corner_radii).size_full()
             };
             let current = if transitioning {
                 div()

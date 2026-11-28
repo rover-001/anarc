@@ -999,7 +999,7 @@ fn cef_key_event(
         flags |= 1 << 7;
     }
     if is_repeat {
-        flags |= cef::sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 as u32;
+        flags |= cef::sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0;
     }
     let code = if event_type == KeyEventType::CHAR && character != 0 {
         character as i32

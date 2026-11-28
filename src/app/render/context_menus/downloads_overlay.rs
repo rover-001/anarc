@@ -123,7 +123,7 @@ impl Anarc {
             };
             let drag_path = event.drag(cx).path.clone();
             let pos = event.event.position;
-            let _ = entity.update(cx, |this, _| {
+            entity.update(cx, |this, _| {
                 let sidebar_width = if visual::active_layout_preset()
                     .as_ref()
                     .and_then(|preset| preset.sidebar_side.as_deref())
