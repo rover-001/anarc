@@ -91,10 +91,11 @@ impl Engine {
             // running CEF timer drifts against the window and produces
             // alternating fresh/stale frames during a fling. Uncapped mode
             // keeps CEF's own free-running clock for benchmark parity.
-            let vsync_paced = !super::uncapped_fps_requested(
-                std::env::var_os("ANARC_UNCAPPED_FPS").as_deref(),
-                crate::settings::load_preferences().uncapped_fps,
-            );
+            let vsync_paced = !cfg!(windows)
+                && !super::uncapped_fps_requested(
+                    std::env::var_os("ANARC_UNCAPPED_FPS").as_deref(),
+                    crate::settings::load_preferences().uncapped_fps,
+                );
             window_info.external_begin_frame_enabled = i32::from(vsync_paced);
             window_info.runtime_style = cef::RuntimeStyle::ALLOY;
             let start_url = CefString::from(url);

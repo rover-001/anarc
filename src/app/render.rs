@@ -55,7 +55,11 @@ impl Render for Anarc {
                 this.engine.set_windowless_frame_rate(paint_cap);
             })
             .detach();
-            schedule_frame_pump(cx, _window);
+            // On Windows the per-frame pump has been observed to stall browser
+            // creation, so keep the original paint-wake path there.
+            if !cfg!(windows) {
+                schedule_frame_pump(cx, _window);
+            }
 
             // Synthetic input for repeatable OSR benchmarks on Wayland, where X11
             // window automation cannot target this GPUI window.
