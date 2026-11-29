@@ -321,6 +321,101 @@ impl Anarc {
         self.selected_suggestion =
             move_suggestion_selection(self.selected_suggestion, self.suggestions.len(), down);
     }
+
+    /// Pastes the current clipboard (image or text) into the focused frame of `tab_id`.
+    /// Bridges Wayland/GPUI clipboards into CEF so image paste and `paste` event
+    /// listeners work even when CEF runs under XWayland (`--ozone-platform=x11`).
+    pub(crate) fn paste_clipboard_into_tab(&self, tab_id: &str, cx: &gpui_kit::App) {
+        let gpui_clip = cx.read_from_clipboard();
+        let image = crate::engine::clipboard::read_system_clipboard_image().or_else(|| {
+            gpui_clip.as_ref().and_then(|item| {
+                item.entries().iter().find_map(|entry| {
+                    if let gpui_kit::ClipboardEntry::Image(img) = entry {
+                        Some(crate::engine::clipboard::ClipboardImage {
+                            mime: img.format.mime_type().to_owned(),
+                            bytes: img.bytes.clone(),
+                        })
+                    } else {
+                        None
+                    }
+                })
+            })
+        });
+        if let Some(img) = image {
+            let b64 = crate::engine::clipboard::encode_base64(&img.bytes);
+            let ext = img
+                .mime
+                .split('/')
+                .nth(1)
+                .and_then(|s| s.split('+').next())
+                .unwrap_or("png");
+            let filename = format!("pasted-image.{ext}");
+            let script = format!(
+                r#"(function() {{
+                    try {{
+                        const bin = atob({b64});
+                        const bytes = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                        const file = new File([bytes], {filename}, {{ type: {mime} }});
+                        const dt = new DataTransfer();
+                        dt.items.add(file);
+                        const target = document.activeElement || document.body || document;
+                        const evt = new ClipboardEvent('paste', {{
+                            clipboardData: dt,
+                            bubbles: true,
+                            cancelable: true
+                        }});
+                        target.dispatchEvent(evt);
+                    }} catch (_) {{}}
+                }})();"#,
+                b64 = serde_json::to_string(&b64).unwrap_or_default(),
+                filename = serde_json::to_string(&filename).unwrap_or_default(),
+                mime = serde_json::to_string(&img.mime).unwrap_or_default(),
+            );
+            self.engine.execute_script(tab_id, &script);
+            return;
+        }
+
+        let clip_text = crate::engine::clipboard::read_system_clipboard()
+            .or_else(|| gpui_clip.and_then(|item| item.text().map(|s| s.to_string())));
+        if let Some(text) = clip_text {
+            let script = format!(
+                r#"(function() {{
+                    const text = {text};
+                    const active = document.activeElement;
+                    const target = active || document.body || document;
+                    let handled = false;
+                    try {{
+                        const dt = new DataTransfer();
+                        dt.setData('text/plain', text);
+                        const evt = new ClipboardEvent('paste', {{
+                            clipboardData: dt,
+                            bubbles: true,
+                            cancelable: true
+                        }});
+                        handled = !target.dispatchEvent(evt);
+                    }} catch (_) {{}}
+                    if (handled) return;
+                    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {{
+                        const start = active.selectionStart ?? active.value.length;
+                        const end = active.selectionEnd ?? active.value.length;
+                        active.setRangeText(text, start, end, 'end');
+                        active.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                        active.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        return;
+                    }}
+                    try {{
+                        document.execCommand('insertText', false, text);
+                    }} catch (_) {{}}
+                }})();"#,
+                text = serde_json::to_string(&text).unwrap_or_default()
+            );
+            self.engine.execute_script(tab_id, &script);
+            return;
+        }
+
+        self.engine.paste(tab_id);
+    }
 }
 
 /// Clipboard text shaped for a single-line field: line breaks dropped, and

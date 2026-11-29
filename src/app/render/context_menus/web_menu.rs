@@ -145,7 +145,7 @@ impl Anarc {
                 .child(
                     web_menu_item("ctx-web-paste", theme, IconName::Clipboard, "Paste").on_click(
                         cx.listener(move |this, _, _, cx| {
-                            this.engine.paste(&paste_id);
+                            this.paste_clipboard_into_tab(&paste_id, cx);
                             this.web_context_menu = None;
                             cx.notify();
                         }),

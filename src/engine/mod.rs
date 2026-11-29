@@ -683,9 +683,13 @@ cef::wrap_app! {
                 let name = CefString::from("enable-features");
                 let value = CefString::from(enable_features);
                 command_line.append_switch_with_value(Some(&name), Some(&value));
+                // FedCM delegates "Continue with Google" and similar identity
+                // buttons to a browser-native account chooser UI that windowless
+                // CEF OSR does not implement; disabling it makes GIS fall back
+                // to its standard OAuth popup window.
                 let name = CefString::from("disable-features");
                 let value = CefString::from(
-                    "Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,BlockInsecurePrivateNetworkRequests",
+                    "Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,BlockInsecurePrivateNetworkRequests,FedCm",
                 );
                 command_line.append_switch_with_value(
                     Some(&name),

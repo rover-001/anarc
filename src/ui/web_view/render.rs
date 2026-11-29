@@ -363,97 +363,44 @@ impl Render for WebViewport {
                                 && !event.keystroke.modifiers.alt;
 
                             if is_plain_ctrl && key == "v" {
-                                let clip_text = cx
-                                    .read_from_clipboard()
-                                    .and_then(|item| item.text().map(|s| s.to_string()))
-                                    .or_else(crate::engine::clipboard::read_system_clipboard);
-
-                                if let Some(text) = clip_text {
-                                    let script = format!(
-                                        r#"(function() {{
-                                            const text = {};
-                                            const active = document.activeElement;
-                                            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {{
-                                                const start = active.selectionStart ?? active.value.length;
-                                                const end = active.selectionEnd ?? active.value.length;
-                                                active.setRangeText(text, start, end, 'end');
-                                                active.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                                                active.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                                                return;
-                                            }}
-                                            // Insert exactly once. A synthetic
-                                            // ClipboardEvent can be handled by the page
-                                            // and then fall through to execCommand,
-                                            // producing a second copy.
-                                            try {{
-                                                document.execCommand('insertText', false, text);
-                                            }} catch (_) {{}}
-                                        }})();"#,
-                                        serde_json::to_string(&text).unwrap_or_default()
-                                    );
-                                    this.engine.execute_script(&key_tab_id, &script);
-                                }
-                                // Do NOT also forward Ctrl+V to CEF or call
-                                // frame.paste(): either path pastes the clipboard
-                                // again, which produced three copies per keypress.
+                                this.paste_clipboard_into_tab(&key_tab_id, cx);
                                 return true;
                             }
+
+                            const COPY_SELECTION_SCRIPT: &str = r#"(function() {
+                                try {
+                                    function getSel() {
+                                        let text = window.getSelection ? window.getSelection().toString() : '';
+                                        if (text) return text;
+                                        let el = document.activeElement;
+                                        while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+                                            el = el.shadowRoot.activeElement;
+                                        }
+                                        if (el && 'selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
+                                            const start = Math.min(el.selectionStart, el.selectionEnd);
+                                            const end = Math.max(el.selectionStart, el.selectionEnd);
+                                            if (end > start) return el.value.substring(start, end);
+                                        }
+                                        return '';
+                                    }
+                                    const s = getSel();
+                                    if (s) {
+                                        console.log("[ANARC_CB_COPY]" + encodeURIComponent(s));
+                                    }
+                                } catch (_) {}
+                            })();"#;
 
                             if is_plain_ctrl && key == "c" {
                                 this.engine.send_key_down(&key_tab_id, event);
                                 this.engine.copy(&key_tab_id);
-                                let script = r#"(function() {
-                                    try {
-                                        function getSel() {
-                                            let text = window.getSelection ? window.getSelection().toString() : '';
-                                            if (text) return text;
-                                            let el = document.activeElement;
-                                            while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-                                                el = el.shadowRoot.activeElement;
-                                            }
-                                            if (el && 'selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
-                                                const start = Math.min(el.selectionStart, el.selectionEnd);
-                                                const end = Math.max(el.selectionStart, el.selectionEnd);
-                                                if (end > start) return el.value.substring(start, end);
-                                            }
-                                            return '';
-                                        }
-                                        const s = getSel();
-                                        if (s) {
-                                            console.log("[ANARC_CB_COPY]" + encodeURIComponent(s));
-                                        }
-                                    } catch (_) {}
-                                })();"#;
-                                this.engine.execute_script(&key_tab_id, script);
+                                this.engine.execute_script(&key_tab_id, COPY_SELECTION_SCRIPT);
                                 return true;
                             }
 
                             if is_plain_ctrl && key == "x" {
                                 this.engine.send_key_down(&key_tab_id, event);
                                 this.engine.cut(&key_tab_id);
-                                let script = r#"(function() {
-                                    try {
-                                        function getSel() {
-                                            let text = window.getSelection ? window.getSelection().toString() : '';
-                                            if (text) return text;
-                                            let el = document.activeElement;
-                                            while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-                                                el = el.shadowRoot.activeElement;
-                                            }
-                                            if (el && 'selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
-                                                const start = Math.min(el.selectionStart, el.selectionEnd);
-                                                const end = Math.max(el.selectionStart, el.selectionEnd);
-                                                if (end > start) return el.value.substring(start, end);
-                                            }
-                                            return '';
-                                        }
-                                        const s = getSel();
-                                        if (s) {
-                                            console.log("[ANARC_CB_COPY]" + encodeURIComponent(s));
-                                        }
-                                    } catch (_) {}
-                                })();"#;
-                                this.engine.execute_script(&key_tab_id, script);
+                                this.engine.execute_script(&key_tab_id, COPY_SELECTION_SCRIPT);
                                 return true;
                             }
 

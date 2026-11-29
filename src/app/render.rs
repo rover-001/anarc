@@ -648,7 +648,7 @@ impl Render for Anarc {
                     &active_tab_url,
                     active_width.max(1),
                     content_h,
-                    0x26000000 | visual::light_surface_tint(theme.surface),
+                    0xFFFFFFFF,
                     self.zoom_levels
                         .get(&url_host(&active_tab_url))
                         .copied()
@@ -682,7 +682,7 @@ impl Render for Anarc {
                             .frozen_size(tab_id)
                             .map_or((*width).max(1), |(frozen, _)| frozen),
                         *height,
-                        0x26000000 | visual::light_surface_tint(theme.surface),
+                        0xFFFFFFFF,
                         self.zoom_levels
                             .get(&url_host(url))
                             .copied()
@@ -792,7 +792,7 @@ impl Render for Anarc {
                 &peek.url,
                 layout.viewport_w,
                 layout.viewport_h,
-                0x26000000 | visual::light_surface_tint(theme.surface),
+                0xFFFFFFFF,
                 zoom,
             ) {
                 eprintln!("Anarc peek browser creation failed: {error}");

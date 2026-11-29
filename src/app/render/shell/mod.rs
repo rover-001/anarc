@@ -748,34 +748,60 @@ impl Anarc {
                 }
             });
 
-            let title = if peek.title.trim().is_empty() {
-                peek.url.clone()
+            let host = crate::shield::url_host(&peek.url).unwrap_or_default();
+            let raw_title = peek.title.trim();
+            let title = if raw_title.is_empty() || raw_title == "about:blank" {
+                if host.is_empty() {
+                    "Loading…".to_string()
+                } else {
+                    host.clone()
+                }
             } else {
-                peek.title.clone()
+                raw_title.to_string()
+            };
+            let clean_url = {
+                let without_query = peek
+                    .url
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or(&peek.url)
+                    .trim();
+                let stripped = without_query
+                    .strip_prefix("https://")
+                    .or_else(|| without_query.strip_prefix("http://"))
+                    .unwrap_or(without_query)
+                    .trim_end_matches('/');
+                if stripped.is_empty() || stripped == "about:blank" {
+                    "Loading…".to_string()
+                } else {
+                    stripped.to_string()
+                }
             };
             let favicon = self.engine.get_favicon_image(&peek.id, Some(&peek.url));
             let favicon_element = tab_list::favicon(favicon);
-            let header_button = |id: &'static str, icon: IconName| {
-                div()
-                    .id(id)
-                    .size(px(26.0 * UI_SCALE))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .text_color(rgb(theme.muted))
-                    .hover(move |style| {
-                        style
-                            .bg(crate::ui::visual::translucent_surface(
-                                theme.surface_hover,
-                                0x40,
-                            ))
-                            .text_color(rgb(theme.text))
-                    })
-                    .active(|style| style.opacity(0.9))
-                    .child(Icon::new(icon).size(px(15.0 * UI_SCALE)))
-            };
+            let close_button = div()
+                .id("peek-close")
+                .size(px(26.0 * UI_SCALE))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(rgb(visual::panel_muted(theme)))
+                .hover(move |style| {
+                    style
+                        .bg(crate::ui::visual::translucent_surface(
+                            theme.surface_hover,
+                            0x40,
+                        ))
+                        .text_color(rgb(theme.text))
+                })
+                .active(|style| style.opacity(0.9))
+                .child(Icon::new(IconName::WindowClose).size(px(14.0 * UI_SCALE)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_peek();
+                    cx.notify();
+                }));
 
             let inner_radius = (CARD_RADIUS - 1.0).max(0.0);
             let card = div()
@@ -834,6 +860,7 @@ impl Anarc {
                                 .child(
                                     div()
                                         .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_ellipsis()
                                         .text_color(rgb(theme.text))
                                         .child(title),
@@ -842,26 +869,40 @@ impl Anarc {
                                     div()
                                         .text_xs()
                                         .text_ellipsis()
-                                        .text_color(rgb(theme.muted))
-                                        .child(peek.url.clone()),
+                                        .text_color(rgb(visual::panel_muted(theme)))
+                                        .child(clean_url),
                                 ),
                         )
                         .child(
-                            header_button("peek-open-in-tab", IconName::ExternalLink).on_click(
-                                cx.listener(|this, _, _, cx| {
+                            div()
+                                .id("peek-open-in-tab")
+                                .h(px(26.0 * UI_SCALE))
+                                .px(px(8.0 * UI_SCALE))
+                                .rounded_md()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0 * UI_SCALE))
+                                .cursor_pointer()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(visual::panel_muted(theme)))
+                                .hover(move |style| {
+                                    style
+                                        .bg(crate::ui::visual::translucent_surface(
+                                            theme.surface_hover,
+                                            0x40,
+                                        ))
+                                        .text_color(rgb(theme.text))
+                                })
+                                .active(|style| style.opacity(0.9))
+                                .child(Icon::new(IconName::ExternalLink).size(px(13.0 * UI_SCALE)))
+                                .child("Open in tab")
+                                .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_peek_in_tab();
                                     cx.notify();
-                                }),
-                            ),
+                                })),
                         )
-                        .child(
-                            header_button("peek-close", IconName::X).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.close_peek();
-                                    cx.notify();
-                                },
-                            )),
-                        ),
+                        .child(close_button),
                 )
                 .child(
                     div()

@@ -1143,18 +1143,20 @@ cef::wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            if should_block_popup(user_gesture, self.shield.enabled()) {
-                return 1;
-            }
             let url = target_url.map(ToString::to_string).unwrap_or_default();
             let trimmed = url.trim();
+            let auth_flow = is_auth_flow_url(trimmed);
+            // Async OAuth flows (e.g. fetch state/nonce then window.open) can
+            // drop Chromium's user_gesture flag, so allow known auth URLs through.
+            if !auth_flow && should_block_popup(user_gesture, self.shield.enabled()) {
+                return 1;
+            }
             // Some sign-in libraries open a blank window first and navigate it
             // from script afterwards, so a gesture-opened blank popup still has
             // to exist. Everything else blank is noise.
             let blank = trimmed.is_empty() || trimmed == "about:blank";
-            let wants_native_window = user_gesture == 1
-                && (target_disposition == WindowOpenDisposition::NEW_POPUP
-                    || is_auth_flow_url(trimmed));
+            let wants_native_window = auth_flow
+                || (user_gesture == 1 && target_disposition == WindowOpenDisposition::NEW_POPUP);
             if blank && !wants_native_window {
                 return 1;
             }
@@ -1168,7 +1170,7 @@ cef::wrap_life_span_handler! {
             // If an auth URL is opened from a landing/marketing page (e.g. Google Workspace/Gmail
             // or Microsoft landing pages), navigate the current tab directly instead of trapping
             // the user in an orphaned peek overlay.
-            if is_auth_flow_url(trimmed) {
+            if auth_flow {
                 let current_url = _frame.as_ref().map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
                 let c_lower = current_url.to_ascii_lowercase();
                 let is_landing_page = c_lower.contains("workspace.google.")
@@ -1251,7 +1253,7 @@ fn start_popup_browser(
         width,
         height,
         url,
-        1.0,
+        handler.initial_zoom_level,
     )));
     let render_handler =
         LumenRenderHandler::new(shared.clone(), handler.paint_wake.clone(), tab_id.clone());
@@ -1309,6 +1311,7 @@ fn start_popup_browser(
     *window_info = WindowInfo::default().set_as_windowless(empty_window_handle());
     // Keep popup browsers on CEF's own frame source too; see ensure_browser.
     settings.windowless_frame_rate = handler.frame_rate;
+    settings.background_color = 0xFFFFFFFF;
     settings.javascript_access_clipboard = State::ENABLED;
     settings.javascript_dom_paste = State::ENABLED;
     if let Ok(mut count) = handler.close_state.0.lock() {
