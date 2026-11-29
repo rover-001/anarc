@@ -8,10 +8,10 @@ const MIN_INPUT_GAP_SECS: f32 = 0.010;
 const MAX_INPUT_GAP_SECS: f32 = 0.022;
 const DEFAULT_INPUT_INTERVAL_SECS: f32 = 0.012;
 const MAX_FLING_STEP: Duration = Duration::from_millis(48);
-const DECAY_SECONDS: f32 = 0.55;
-/// Stop fling once speed drops below 35 px/s regardless of display refresh rate
-/// so 144Hz monitors don't cut off the coast 2.4x earlier than 60Hz monitors.
-const MIN_FLING_SPEED_PX_PER_SEC: f32 = 35.0;
+const DECAY_SECONDS: f32 = 0.28;
+/// Stop at one whole pixel per frame. At 0.5 px/frame the integer wheel delta
+/// alternates 1px/0px and every skipped frame is a visible hold in the fling.
+const MIN_FLING_PIXELS_PER_FRAME: f32 = 1.0;
 
 #[derive(Default)]
 pub(super) struct ScrollMotion {
@@ -25,7 +25,6 @@ pub(super) struct ScrollMotion {
     modifiers: Modifiers,
     generation: u64,
     running: bool,
-    gesture_ended: bool,
 }
 
 impl ScrollMotion {
@@ -67,7 +66,6 @@ impl ScrollMotion {
         self.last_event = Some(now);
         self.last_position = position;
         self.modifiers = modifiers;
-        self.gesture_ended = false;
 
         if !self.running {
             self.running = true;
@@ -79,12 +77,6 @@ impl ScrollMotion {
             });
         }
         self.accumulate(delta)
-    }
-
-    pub(super) fn end_gesture(&mut self) {
-        if self.running {
-            self.gesture_ended = true;
-        }
     }
 
     fn input_gap(&self) -> Duration {
@@ -123,18 +115,8 @@ impl WebViewport {
             return;
         }
         let now = Instant::now();
-        let last_event = motion.last_event.unwrap_or(now);
-        // While fingers are still on the trackpad (between 60-120Hz input
-        // events on a 144Hz display), do not inject momentum or decay velocity;
-        // wait for TouchPhase::Ended (Wayland AxisStop) or the adaptive gap.
-        if !motion.gesture_ended && now.duration_since(last_event) < motion.input_gap() {
-            motion.last_frame = Some(now);
-            cx.on_next_frame(window, move |view, window, cx| {
-                view.scroll_momentum_tick(generation, window, cx);
-            });
-            return;
-        }
         let previous_frame = motion.last_frame.replace(now).unwrap_or(now);
+        let last_event = motion.last_event.unwrap_or(now);
         let display_interval = window
             .refresh_interval(cx)
             .unwrap_or(Duration::from_millis(16));
@@ -149,8 +131,10 @@ impl WebViewport {
         let position = motion.last_position;
         let modifiers = motion.modifiers;
         let steps = motion.accumulate(delta);
-        let keep_running =
-            motion.velocity.0.abs().max(motion.velocity.1.abs()) >= MIN_FLING_SPEED_PX_PER_SEC;
+        // CEF accepts integer wheel deltas. Stop at a whole pixel per frame so
+        // the tail never alternates between a 1px step and no wheel event.
+        let stop_speed = (MIN_FLING_PIXELS_PER_FRAME / display_interval.as_secs_f32()).max(2.0);
+        let keep_running = motion.velocity.0.abs().max(motion.velocity.1.abs()) >= stop_speed;
         motion.running = keep_running;
 
         if steps != (0, 0) {
@@ -269,22 +253,25 @@ mod tests {
     }
 
     #[test]
-    fn fling_tail_settles_smoothly_at_high_refresh_rates() {
+    fn fling_tail_never_skips_a_whole_frame() {
         let interval = Duration::from_millis(7);
         let seconds = interval.as_secs_f32();
+        let stop_speed = (MIN_FLING_PIXELS_PER_FRAME / seconds).max(2.0);
         let mut velocity = 500.0_f32;
         let mut accum = 0.0_f32;
-        let mut total_px = 0;
         let mut frames = 0;
-        while velocity >= MIN_FLING_SPEED_PX_PER_SEC {
+        while velocity >= stop_speed {
             let (delta, next) = decay_step(velocity, seconds);
             velocity = next;
-            total_px += step_scroll_accum(&mut accum, delta);
+            assert_ne!(
+                step_scroll_accum(&mut accum, delta),
+                0,
+                "zero-delta frame at velocity {velocity}"
+            );
             frames += 1;
             assert!(frames < 1000, "fling failed to settle");
         }
-        assert!(frames > 100, "fling ended too early");
-        assert!(total_px > 200, "fling travelled too little: {total_px}px");
+        assert!(frames > 10, "fling ended too early");
     }
 
     #[test]

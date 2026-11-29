@@ -812,10 +812,6 @@ impl Render for WebViewport {
                         this.scroll_motion.cancel();
                         return;
                     }
-                    if event.touch_phase == gpui_kit::TouchPhase::Ended {
-                        this.scroll_motion.end_gesture();
-                        return;
-                    }
                     // `discrete` marks whole-line mouse notches. Chromium sends
                     // one 120-tick wheel event per notch and does not add app-side
                     // momentum, so they must never take the precision/fling path.
