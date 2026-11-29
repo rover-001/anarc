@@ -463,7 +463,7 @@ pub(crate) mod agent_socket {
     pub(crate) fn lock_owner(socket: &Path, create: bool) -> io::Result<File> {
         let path = owner_path(socket);
         let file = if create {
-            OpenOptions::new().read(true).write(true).create_new(true).open(path)?
+            OpenOptions::new().read(true).write(true).create(true).open(path)?
         } else {
             OpenOptions::new().read(true).open(path)?
         };
@@ -474,8 +474,11 @@ pub(crate) mod agent_socket {
         Ok(file)
     }
 
-    #[allow(dead_code)] // used by the Unix server / CLI builds
+    #[allow(dead_code)] // used by the Windows server / CLI builds
     pub(crate) fn record_owner(mut owner: &File, _socket: &Path) -> io::Result<()> {
+        use std::io::Seek;
+        owner.set_len(0)?;
+        owner.rewind()?;
         writeln!(owner, "{}", std::process::id())
     }
 

@@ -115,17 +115,81 @@ fn launch_anarc() -> bool {
 }
 
 #[cfg(windows)]
+fn current_session_id() -> Option<u32> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcessId() -> u32;
+        fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
+    }
+    let mut session_id = 0u32;
+    let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session_id) };
+    (ok != 0).then_some(session_id)
+}
+
+#[cfg(windows)]
+fn launch_anarc_interactive_task(launcher: &std::path::Path) -> bool {
+    let task_name = format!("AnarcLaunch-{}", std::process::id());
+    let tr = format!("\"{}\"", launcher.display());
+    let created = std::process::Command::new("schtasks")
+        .args(["/create", "/tn", &task_name, "/tr", &tr, "/sc", "once", "/st", "00:00", "/it", "/f"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !created {
+        return false;
+    }
+    let ran = std::process::Command::new("schtasks")
+        .args(["/run", "/tn", &task_name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let _ = std::process::Command::new("schtasks")
+        .args(["/delete", "/tn", &task_name, "/f"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    ran
+}
+
+#[cfg(windows)]
 fn launch_anarc() -> bool {
-    let launcher = std::env::var_os("ANARC_LAUNCHER")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join("anarc.exe")))
-        })
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(explicit) = std::env::var_os("ANARC_LAUNCHER") {
+        candidates.push(PathBuf::from(explicit));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("anarc.exe"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(local).join("anarc").join("anarc.exe"));
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        candidates.push(PathBuf::from(home).join(".local/bin/anarc.exe"));
+    }
+    if let Some(program_files) = std::env::var_os("ProgramFiles") {
+        candidates.push(PathBuf::from(program_files).join("Anarc").join("anarc.exe"));
+    }
+    let launcher = candidates
+        .into_iter()
+        .find(|path| path.is_file())
         .unwrap_or_else(|| PathBuf::from("anarc.exe"));
+    // Services and SSH sessions run in Session 0, where GUI/GPUI windows cannot open.
+    if current_session_id() == Some(0) && launch_anarc_interactive_task(&launcher) {
+        return true;
+    }
     let mut command = std::process::Command::new(&launcher);
+    if let Some(dir) = launcher.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        command.current_dir(dir);
+    }
     command
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     use std::os::windows::process::CommandExt;
@@ -151,14 +215,17 @@ fn connect_socket(
     use paths::agent_socket::{lock_owner, remove_dead_socket};
     use std::io::ErrorKind;
 
-    let tries = if target.explicit.is_some() {
+    let mut tries = if target.explicit.is_some() {
         1
     } else if mcp {
         10
     } else {
         6
     };
-    for attempt in 1..=tries {
+    let mut launched = false;
+    let mut attempt = 0;
+    while attempt < tries {
+        attempt += 1;
         let discovery = target.resolve();
         let path = discovery.resolved.clone();
         let endpoint = endpoint_for(&discovery);
@@ -188,11 +255,29 @@ fn connect_socket(
             Err(error) => error,
         };
         let kind = error.kind();
+        if kind == ErrorKind::ConnectionRefused
+            && lock_owner(&path, false).is_ok_and(|owner| remove_dead_socket(&path, &owner))
+        {
+            if target.explicit.is_none() && !launched && launch_anarc() {
+                launched = true;
+                tries = tries.max(48);
+                std::thread::sleep(Duration::from_millis(600));
+                continue;
+            }
+            if attempt < tries {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+        }
         if target.explicit.is_none()
             && matches!(kind, ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+            && !launched
             && attempt == 1
         {
-            launch_anarc();
+            if launch_anarc() {
+                launched = true;
+                tries = tries.max(48);
+            }
             std::thread::sleep(Duration::from_millis(600));
             continue;
         }
@@ -205,7 +290,7 @@ fn connect_socket(
                 | ErrorKind::WouldBlock
         ) && attempt < tries
         {
-            std::thread::sleep(Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(250));
             continue;
         }
 
@@ -998,7 +1083,161 @@ fn run_mcp_server(socket: SocketTarget, shot_as_path: bool) {
     }
 }
 
+const ANARC_AGENT_SKILL_MD: &str = include_str!("../../.agents/skills/anarc-agent/SKILL.md");
+
+fn user_home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+fn install_skill(skills_root: &std::path::Path) -> Result<PathBuf, String> {
+    let dest_dir = skills_root.join("anarc-agent");
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("failed to create {}: {e}", dest_dir.display()))?;
+    let dest = dest_dir.join("SKILL.md");
+    std::fs::write(&dest, ANARC_AGENT_SKILL_MD)
+        .map_err(|e| format!("failed to write {}: {e}", dest.display()))?;
+    Ok(dest)
+}
+
+fn merge_mcp_json(path: &std::path::Path) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
+    }
+    let raw = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("failed to read {}: {e}", path.display())),
+    };
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let mut root: serde_json::Value = if trimmed.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(trimmed)
+            .map_err(|e| format!("invalid JSON in {}: {e}", path.display()))?
+    };
+    let obj = root
+        .as_object_mut()
+        .ok_or_else(|| format!("expected JSON object in {}", path.display()))?;
+    let servers = obj
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(|| format!("mcpServers is not an object in {}", path.display()))?;
+    servers.insert(
+        "anarc".into(),
+        serde_json::json!({
+            "command": "anarc-ctl",
+            "args": ["mcp"]
+        }),
+    );
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| format!("failed to serialize JSON: {e}"))?;
+    std::fs::write(path, format!("{formatted}\n"))
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+fn merge_codex_toml(path: &std::path::Path) -> Result<bool, String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
+    }
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("failed to read {}: {e}", path.display())),
+    };
+    if existing.contains("[mcp_servers.anarc]") {
+        return Ok(false);
+    }
+    let sep = if existing.is_empty() || existing.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let addition = format!(
+        "{sep}\n[mcp_servers.anarc]\ncommand = \"anarc-ctl\"\nargs = [\"mcp\"]\n"
+    );
+    std::fs::write(path, format!("{existing}{addition}"))
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    Ok(true)
+}
+
+fn auto_install_harnesses() {
+    let Some(home) = user_home_dir() else {
+        eprintln!("anarc-ctl install --auto: could not determine home directory");
+        return;
+    };
+    let mut installed = Vec::new();
+
+    if let Ok(skill_path) = install_skill(&home.join(".agents/skills")) {
+        installed.push(format!("skill -> {}", skill_path.display()));
+    }
+
+    let gemini_dir = home.join(".gemini");
+    if gemini_dir.is_dir() {
+        let mcp_path = gemini_dir.join("config/mcp_config.json");
+        match merge_mcp_json(&mcp_path) {
+            Ok(()) => installed.push(format!("agy mcp -> {}", mcp_path.display())),
+            Err(e) => eprintln!("warning: {e}"),
+        }
+        if let Ok(skill_path) = install_skill(&gemini_dir.join("antigravity-cli/skills")) {
+            installed.push(format!("agy skill -> {}", skill_path.display()));
+        }
+    }
+
+    let claude_dir = home.join(".claude");
+    let claude_json = home.join(".claude.json");
+    if claude_dir.is_dir() || claude_json.is_file() {
+        match merge_mcp_json(&claude_json) {
+            Ok(()) => installed.push(format!("claude mcp -> {}", claude_json.display())),
+            Err(e) => eprintln!("warning: {e}"),
+        }
+        if let Ok(skill_path) = install_skill(&claude_dir.join("skills")) {
+            installed.push(format!("claude skill -> {}", skill_path.display()));
+        }
+    }
+
+    let cursor_dir = home.join(".cursor");
+    if cursor_dir.is_dir() {
+        let mcp_path = cursor_dir.join("mcp.json");
+        match merge_mcp_json(&mcp_path) {
+            Ok(()) => installed.push(format!("cursor mcp -> {}", mcp_path.display())),
+            Err(e) => eprintln!("warning: {e}"),
+        }
+    }
+
+    let codex_dir = home.join(".codex");
+    if codex_dir.is_dir() {
+        let toml_path = codex_dir.join("config.toml");
+        match merge_codex_toml(&toml_path) {
+            Ok(_) => installed.push(format!("codex mcp -> {}", toml_path.display())),
+            Err(e) => eprintln!("warning: {e}"),
+        }
+        if let Ok(skill_path) = install_skill(&codex_dir.join("skills")) {
+            installed.push(format!("codex skill -> {}", skill_path.display()));
+        }
+    }
+
+    for item in installed {
+        println!("  installed {item}");
+    }
+}
+
 fn handle_install(harness: Option<&str>, socket: &SocketTarget) {
+    if harness == Some("auto") {
+        auto_install_harnesses();
+        return;
+    }
     let path = socket.path();
     let path = if path.is_absolute() {
         path
@@ -1328,6 +1567,10 @@ fn main() {
                     i += 1;
                 }
             }
+            "--auto" => {
+                explicit_harness = Some("auto".into());
+                i += 1;
+            }
             _ => {
                 filtered_args.push(args[i].clone());
                 i += 1;
@@ -1366,7 +1609,7 @@ fn main() {
         let launched = launch_anarc();
         let mut ready = socket_ready(&socket);
         if !ready && launched {
-            for _ in 0..20 {
+            for _ in 0..48 {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 if socket_ready(&socket) {
                     ready = true;
@@ -2116,6 +2359,28 @@ mod tests {
             std::env::remove_var("ANARC_DATA_DIR");
         }
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_merge_mcp_json_and_install_skill() {
+        let dir = std::env::temp_dir().join(format!("anarc-install-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mcp_path = dir.join("config/mcp_config.json");
+        std::fs::create_dir_all(mcp_path.parent().unwrap()).unwrap();
+        std::fs::write(&mcp_path, "\u{feff}{\"mcpServers\":{\"other\":{\"command\":\"foo\"}}}").unwrap();
+        merge_mcp_json(&mcp_path).unwrap();
+        let raw = std::fs::read_to_string(&mcp_path).unwrap();
+        assert!(!raw.starts_with('\u{feff}'));
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["mcpServers"]["other"]["command"], "foo");
+        assert_eq!(parsed["mcpServers"]["anarc"]["command"], "anarc-ctl");
+        assert_eq!(parsed["mcpServers"]["anarc"]["args"][0], "mcp");
+
+        let skill = install_skill(&dir.join("skills")).unwrap();
+        assert!(skill.is_file());
+        let skill_text = std::fs::read_to_string(&skill).unwrap();
+        assert!(skill_text.contains("name: anarc-agent"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

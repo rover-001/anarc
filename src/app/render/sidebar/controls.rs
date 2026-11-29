@@ -12,6 +12,7 @@ pub(in crate::app::render) fn sidebar_toggle_button(
 ) -> impl IntoElement {
     div()
         .id(id)
+        .occlude()
         .size(px(22.0 * UI_SCALE))
         .rounded_md()
         .flex()
@@ -112,6 +113,7 @@ pub(super) fn render_sidebar_header(
 ) -> impl IntoElement {
     div()
         .id("sidebar-header")
+        .window_control_area(gpui_kit::WindowControlArea::Drag)
         .w_full()
         .h(px(visual::sidebar_header_height()))
         .flex()

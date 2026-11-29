@@ -6,7 +6,7 @@
 #   2. Run next to a release bundle (lumen binary + cef runtime dir + logo):
 #      installs directly, no Rust toolchain needed.
 #
-# Usage: ./install.sh [--prefix DIR] [--skip-build] [--no-desktop-entry] [--no-codecs] [--no-auto-update]
+# Usage: ./install.sh [--prefix DIR] [--skip-build] [--no-desktop-entry] [--no-codecs] [--no-auto-update] [--no-launch]
 
 set -eu
 
@@ -19,6 +19,7 @@ SKIP_BUILD=0
 NO_DESKTOP=0
 NO_CODECS=0
 NO_AUTO_UPDATE=0
+NO_LAUNCH=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -28,6 +29,7 @@ while [ $# -gt 0 ]; do
         --no-desktop-entry) NO_DESKTOP=1; shift ;;
         --no-codecs) NO_CODECS=1; shift ;;
         --no-auto-update) NO_AUTO_UPDATE=1; shift ;;
+        --no-launch) NO_LAUNCH=1; shift ;;
         -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
@@ -147,6 +149,8 @@ if [ -n "$ANARC_CTL_BIN" ]; then
     chmod 755 "$APP_DIR/bin/anarc-ctl.tmp"
     mv -f "$APP_DIR/bin/anarc-ctl.tmp" "$APP_DIR/bin/anarc-ctl"
     ln -sf "$APP_DIR/bin/anarc-ctl" "$BIN_DIR/anarc-ctl"
+    echo "==> Configuring agent MCP and anarc-agent skill"
+    "$APP_DIR/bin/anarc-ctl" install --auto || true
 else
     echo "warning: anarc-ctl binary not found; harness MCP configs need it on PATH" >&2
 fi
@@ -335,3 +339,12 @@ fi
 
 echo "==> Done. Run 'anarc' to start, or find it in your app launcher."
 echo "    Update anytime with 'anarc-ctl update' (auto updates run daily when systemd is available)."
+
+if [ "$NO_LAUNCH" -eq 0 ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+    echo "==> Launching Anarc"
+    if [ -x "$BIN_DIR/anarc-ctl" ]; then
+        "$BIN_DIR/anarc-ctl" start >/dev/null 2>&1 || nohup "$BIN_DIR/anarc" >/dev/null 2>&1 &
+    else
+        nohup "$BIN_DIR/anarc" >/dev/null 2>&1 &
+    fi
+fi

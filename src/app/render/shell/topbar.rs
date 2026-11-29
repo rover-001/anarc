@@ -33,6 +33,7 @@ pub(super) fn render(
     } = params;
     div()
         .id("topbar-container")
+        .window_control_area(gpui_kit::WindowControlArea::Drag)
         .relative()
         .h(px(topbar_height))
         .flex()
@@ -41,22 +42,6 @@ pub(super) fn render(
         .px_4()
         .when(topbar_expands, |bar| {
             bar.ml(px(topbar_left)).w(px(window_width))
-        })
-        .when(topbar_expands, |bar| {
-            bar.child(
-                div()
-                    .absolute()
-                    .left(px(14.0 + 4.0 * UI_SCALE))
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .items_center()
-                    .child(sidebar::sidebar_logo_toggle_button(
-                        "topbar-sidebar-toggle",
-                        theme,
-                        cx,
-                    )),
-            )
         })
         .child(
             div()
@@ -71,6 +56,7 @@ pub(super) fn render(
                     let can_go_back = this.engine.can_go_back(this.focused_tab_id());
                     div()
                         .id("back-btn")
+                        .occlude()
                         .size(px(NAV_BUTTON_SIZE))
                         .rounded_lg()
                         .flex()
@@ -104,6 +90,7 @@ pub(super) fn render(
                     let can_go_forward = this.engine.can_go_forward(this.focused_tab_id());
                     div()
                         .id("forward-btn")
+                        .occlude()
                         .size(px(NAV_BUTTON_SIZE))
                         .rounded_lg()
                         .flex()
@@ -140,6 +127,7 @@ pub(super) fn render(
                 .child({
                     div()
                         .id("reload-btn")
+                        .occlude()
                         .size(px(NAV_BUTTON_SIZE))
                         .rounded_lg()
                         .flex()
@@ -167,9 +155,28 @@ pub(super) fn render(
                         .child(Icon::new(IconName::RotateCw).size(px(15.0 * UI_SCALE)))
                 }),
         )
+        .when(topbar_expands, |bar| {
+            bar.child(
+                div()
+                    .id("topbar-sidebar-toggle-wrap")
+                    .occlude()
+                    .absolute()
+                    .left(px(14.0 + 4.0 * UI_SCALE))
+                    .top_0()
+                    .bottom_0()
+                    .flex()
+                    .items_center()
+                    .child(sidebar::sidebar_logo_toggle_button(
+                        "topbar-sidebar-toggle",
+                        theme,
+                        cx,
+                    )),
+            )
+        })
         .child(
             div()
                 .id("address-bar-container")
+                .occlude()
                 .flex_1()
                 .h(px(ADDRESS_BAR_HEIGHT))
                 .px_3()
@@ -266,6 +273,7 @@ pub(super) fn render(
         .child(
             div()
                 .id("plugins-btn")
+                .occlude()
                 .cursor_pointer()
                 .active(|style| style.opacity(0.92))
                 .child(space_switcher::plugins_button(theme))
@@ -284,6 +292,7 @@ pub(super) fn render(
             row.child(
                 div()
                     .id("downloads-btn")
+                    .occlude()
                     .cursor_pointer()
                     .active(|style| style.opacity(0.92))
                     .child(space_switcher::downloads_button(theme, is_downloading))
@@ -301,6 +310,7 @@ pub(super) fn render(
             row.child(
                 div()
                     .id("topbar-window-controls")
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap_1()

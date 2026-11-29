@@ -5,9 +5,7 @@ use super::protocol::{AgentRequest, AgentResponse};
 #[cfg(windows)]
 use super::transport;
 use super::transport::{Endpoint, Stream};
-use crate::paths::agent_socket::{lock_owner, remove_dead_socket, resolve_socket};
-#[cfg(unix)]
-use crate::paths::agent_socket::record_owner;
+use crate::paths::agent_socket::{lock_owner, record_owner, remove_dead_socket, resolve_socket};
 use std::fs::{File, OpenOptions, create_dir_all, remove_file};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -200,7 +198,9 @@ fn bind_platform() -> Result<Bound, String> {
     let listener = TcpListener::bind(transport::loopback_addr(0)).map_err(unavailable)?;
     let addr = listener.local_addr().map_err(unavailable)?;
     let token = transport::new_token().map_err(|e| e.to_string())?;
-    if let Err(error) = write_endpoint(&path, addr.port(), &token) {
+    if let Err(error) =
+        record_owner(&owner, &path).and_then(|()| write_endpoint(&path, addr.port(), &token))
+    {
         let _ = remove_file(&path);
         return Err(unavailable(error).into());
     }
@@ -491,7 +491,10 @@ pub fn parse_client_command(input: &str) -> Result<AgentRequest, &'static str> {
             }
         }
         "wait-for" | "wait_for" => {
-            let condition = parts.get(1).map(|s| s.to_string()).unwrap_or_else(|| "stable".into());
+            let condition = parts
+                .get(1)
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "stable".into());
             let target = parts.get(2).map(|s| s.to_string());
             let timeout_ms = parts.get(3).and_then(|s| s.parse::<u64>().ok());
             AgentRequest::WaitFor {
