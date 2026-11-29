@@ -1,7 +1,7 @@
 //! Extensions & ad-blocker toolbar popover.
 
-use super::dismiss_backdrop;
 use super::super::*;
+use super::dismiss_backdrop;
 
 impl Anarc {
     pub(super) fn render_plugins_menu(
@@ -97,13 +97,13 @@ fn render_ad_blocker_row(
                 .gap_2()
                 .min_w_0()
                 .flex_1()
-                .child(Icon::new(IconName::Shield).text_color(rgb(
-                    if ad_blocker_enabled {
+                .child(
+                    Icon::new(IconName::Shield).text_color(rgb(if ad_blocker_enabled {
                         0x76d7b2
                     } else {
                         theme.muted
-                    },
-                )))
+                    })),
+                )
                 .child(
                     div()
                         .flex_1()

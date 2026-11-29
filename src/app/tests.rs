@@ -24,7 +24,8 @@ impl Drop for IsolatedConfigDir {
 }
 
 fn isolated_config_dir(test: &str) -> IsolatedConfigDir {
-    let path = std::env::temp_dir().join(format!("anarc-plugin-config-{test}-{}", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("anarc-plugin-config-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
     let previous = std::env::var_os("ANARC_CONFIG_DIR");
@@ -978,7 +979,9 @@ fn closing_an_empty_tab_does_not_trigger_closing_ghost_animation(cx: &mut gpui::
 }
 
 #[gpui::test]
-fn closing_last_regular_tab_keeps_favorite_unloaded_and_spawns_new_tab(cx: &mut gpui::TestAppContext) {
+fn closing_last_regular_tab_keeps_favorite_unloaded_and_spawns_new_tab(
+    cx: &mut gpui::TestAppContext,
+) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -1266,9 +1269,10 @@ fn dropping_on_a_slot_beside_an_ungrouped_tab_forms_a_two_tab_group(cx: &mut gpu
         let tabs = &app.active_space().tabs;
         assert_eq!(tabs.len(), 2);
         assert!(tabs.iter().all(|tab| tab.is_pinned()));
-        assert!(tabs
-            .iter()
-            .all(|tab| tab.kept_group.as_deref() == Some("tab-1")));
+        assert!(
+            tabs.iter()
+                .all(|tab| tab.kept_group.as_deref() == Some("tab-1"))
+        );
     });
 }
 

@@ -68,9 +68,10 @@ pub(crate) fn forward_request_to_engine(
 
     if requires_paint && !WINDOW_PAINTED.load(Ordering::Acquire) {
         if let Ok(guard) = ENGINE_REQUEST_CHANNEL.lock()
-            && let Some((_, ref w_tx)) = *guard {
-                let _ = w_tx.try_send(());
-            }
+            && let Some((_, ref w_tx)) = *guard
+        {
+            let _ = w_tx.try_send(());
+        }
         for _ in 0..60 {
             if WINDOW_PAINTED.load(Ordering::Acquire) {
                 break;

@@ -54,23 +54,29 @@ impl PlaybookRegistry {
         let playbook_path = if let Ok(data_dir) = std::env::var("ANARC_DATA_DIR") {
             PathBuf::from(data_dir).join("agent").join("playbooks.toml")
         } else if let Ok(home) = std::env::var("HOME") {
-            PathBuf::from(home).join(".local").join("share").join("anarc").join("agent").join("playbooks.toml")
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("anarc")
+                .join("agent")
+                .join("playbooks.toml")
         } else {
             return reg;
         };
 
         if let Ok(content) = std::fs::read_to_string(&playbook_path)
             && let Ok(parsed) = toml::from_str::<toml::Value>(&content)
-                && let Some(sites_arr) = parsed.get("agent_site").and_then(|v| v.as_array()) {
-                    for site_val in sites_arr {
-                        if let Ok(site_cfg) = site_val.clone().try_into::<AgentSiteConfig>() {
-                            for m in &site_cfg.r#macro {
-                                reg.macros.insert(m.name.clone(), m.clone());
-                            }
-                            reg.sites.push(site_cfg);
-                        }
+            && let Some(sites_arr) = parsed.get("agent_site").and_then(|v| v.as_array())
+        {
+            for site_val in sites_arr {
+                if let Ok(site_cfg) = site_val.clone().try_into::<AgentSiteConfig>() {
+                    for m in &site_cfg.r#macro {
+                        reg.macros.insert(m.name.clone(), m.clone());
                     }
+                    reg.sites.push(site_cfg);
                 }
+            }
+        }
 
         reg
     }
@@ -111,9 +117,10 @@ impl PlaybookRegistry {
 
 pub fn get_or_init_registry() -> PlaybookRegistry {
     if let Ok(guard) = GLOBAL_REGISTRY.lock()
-        && let Some(ref reg) = *guard {
-            return reg.clone();
-        }
+        && let Some(ref reg) = *guard
+    {
+        return reg.clone();
+    }
 
     let loaded = PlaybookRegistry::load_from_packs_or_file();
     if let Ok(mut guard) = GLOBAL_REGISTRY.lock() {
@@ -133,9 +140,10 @@ pub fn start_recording(name: &str) {
 
 pub fn record_action(op: &str) {
     if let Ok(mut guard) = RECORDING_SESSION.lock()
-        && let Some((_, ref mut ops)) = *guard {
-            ops.push(op.to_string());
-        }
+        && let Some((_, ref mut ops)) = *guard
+    {
+        ops.push(op.to_string());
+    }
 }
 
 #[allow(dead_code)]
@@ -160,15 +168,21 @@ pub fn stop_recording() -> Option<PlaybookMacro> {
 
     // Save to global registry
     if let Ok(mut guard) = GLOBAL_REGISTRY.lock()
-        && let Some(ref mut reg) = *guard {
-            reg.macros.insert(name, macro_obj.clone());
-        }
+        && let Some(ref mut reg) = *guard
+    {
+        reg.macros.insert(name, macro_obj.clone());
+    }
 
     // Persist to playbooks.toml
     let playbook_path = if let Ok(data_dir) = std::env::var("ANARC_DATA_DIR") {
         PathBuf::from(data_dir).join("agent").join("playbooks.toml")
     } else if let Ok(home) = std::env::var("HOME") {
-        PathBuf::from(home).join(".local").join("share").join("anarc").join("agent").join("playbooks.toml")
+        PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("anarc")
+            .join("agent")
+            .join("playbooks.toml")
     } else {
         PathBuf::from("/tmp/anarc-playbooks.toml")
     };
@@ -177,7 +191,11 @@ pub fn stop_recording() -> Option<PlaybookMacro> {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&playbook_path) {
+    if let Ok(mut f) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&playbook_path)
+    {
         let snippet = format!(
             "\n[[agent_site.macro]]\nname = \"{}\"\nargs = []\nops = \"{}\"\n",
             macro_obj.name, macro_obj.ops
@@ -205,7 +223,10 @@ mod tests {
         );
 
         let expanded = reg
-            .expand_macro("login", &[String::from("rover@x.com"), String::from("secret123")])
+            .expand_macro(
+                "login",
+                &[String::from("rover@x.com"), String::from("secret123")],
+            )
             .unwrap_or_default();
 
         assert_eq!(

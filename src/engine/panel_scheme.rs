@@ -44,7 +44,8 @@ impl LiveShareSpaceRequest {
 }
 
 pub(super) fn run_live_share_script(frame: &Frame, body: &str) {
-    if frame.is_valid() != 0 && is_live_share_page(&CefStringUtf16::from(&frame.url()).to_string()) {
+    if frame.is_valid() != 0 && is_live_share_page(&CefStringUtf16::from(&frame.url()).to_string())
+    {
         // Recheck in the renderer in case the frame navigates after this check.
         let script = format!("if ({LIVE_SHARE_PAGE_CHECK}) {{ {body} }}");
         frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 1);
@@ -66,12 +67,19 @@ pub(super) fn register_panel_scheme(registrar: &mut SchemeRegistrar) {
 pub(super) fn register_panel_factory(context: &RequestContext, registry: PanelRegistry) {
     let anarc_scheme = CefString::from("anarc-plugin");
     let mut anarc_factory = LumenPanelSchemeHandlerFactory::new(registry.clone());
-    let _ = context.register_scheme_handler_factory(Some(&anarc_scheme), None, Some(&mut anarc_factory));
+    let _ = context.register_scheme_handler_factory(
+        Some(&anarc_scheme),
+        None,
+        Some(&mut anarc_factory),
+    );
 
     let lumen_scheme = CefString::from("lumen-plugin");
     let mut lumen_factory = LumenPanelSchemeHandlerFactory::new(registry);
-    let registered =
-        context.register_scheme_handler_factory(Some(&lumen_scheme), None, Some(&mut lumen_factory));
+    let registered = context.register_scheme_handler_factory(
+        Some(&lumen_scheme),
+        None,
+        Some(&mut lumen_factory),
+    );
     if registered == 0 {
         eprintln!("Anarc failed to register plugin CEF scheme handlers");
     }
@@ -308,7 +316,10 @@ fn live_share_proxy_request(method: &str, path: &str, request: &mut cef::Request
 
         let mut mime_type = "application/json; charset=utf-8".to_string();
         for line in lines {
-            if let Some(val) = line.strip_prefix("Content-Type:").or_else(|| line.strip_prefix("content-type:")) {
+            if let Some(val) = line
+                .strip_prefix("Content-Type:")
+                .or_else(|| line.strip_prefix("content-type:"))
+            {
                 mime_type = val.trim().to_string();
             }
         }

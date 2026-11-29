@@ -29,9 +29,7 @@ pub(super) const EVENT_FUEL: u64 = 5_000_000;
 pub(super) const COMMAND_FUEL: u64 = 50_000_000;
 pub(super) const CHANNEL_CAPACITY: usize = 32;
 
-pub use host_bridge::{
-    HistoryRecord, HostApi, HostRequest, HostResponse, SpaceRecord, TabRecord,
-};
+pub use host_bridge::{HistoryRecord, HostApi, HostRequest, HostResponse, SpaceRecord, TabRecord};
 pub(crate) use loader::register_wasm_plugins;
 pub use permissions::{Capability, PermissionGrants};
 pub use worker::{WasmWorker, WorkerFailure, WorkerStatus};

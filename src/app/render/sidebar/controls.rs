@@ -1,7 +1,7 @@
 //! Sidebar header, toggle controls, new-tab button, and bottom space dock.
 
-use super::open_sidebar_context_menu;
 use super::super::*;
+use super::open_sidebar_context_menu;
 
 /// Button that switches between the expanded and icon-only sidebar.
 pub(in crate::app::render) fn sidebar_toggle_button(

@@ -302,7 +302,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "lumen-panel-test-{}-{}",
             std::process::id(),
-            std::thread::current().name().unwrap_or("test")
+            std::thread::current()
+                .name()
+                .unwrap_or("test")
                 .replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "_")
         ));
         let _ = fs::remove_dir_all(&root);

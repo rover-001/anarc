@@ -4,11 +4,15 @@ use anarc_telemetry::schema::{ActionKind, ErrorCode};
 use super::super::act::ActionOp;
 
 pub(super) fn note_call(kind: ActionKind) {
-    crate::agent::telemetry::telemetry().counters.note_call(kind);
+    crate::agent::telemetry::telemetry()
+        .counters
+        .note_call(kind);
 }
 
 pub(super) fn note_error(code: ErrorCode) {
-    crate::agent::telemetry::telemetry().counters.note_error(code);
+    crate::agent::telemetry::telemetry()
+        .counters
+        .note_error(code);
 }
 
 pub(super) fn action_kind_for_op(op: &ActionOp) -> ActionKind {
@@ -47,7 +51,6 @@ pub(super) fn action_kind_for_op(op: &ActionOp) -> ActionKind {
     }
 }
 
-
 pub(super) fn note_dsl_call(op: &ActionOp) {
     note_call(action_kind_for_op(op));
 }
@@ -55,7 +58,11 @@ pub(super) fn note_dsl_call(op: &ActionOp) {
 pub(super) fn note_harness_best_effort() {
     let name = std::env::var("ANARC_HARNESS")
         .ok()
-        .or_else(|| std::env::var("CLAUDECODE").ok().map(|_| "claude".to_owned()))
+        .or_else(|| {
+            std::env::var("CLAUDECODE")
+                .ok()
+                .map(|_| "claude".to_owned())
+        })
         .or_else(|| {
             std::env::var("CODEX_SANDBOX")
                 .ok()
@@ -68,7 +75,9 @@ pub(super) fn note_harness_best_effort() {
         });
     if let Some(name) = name {
         let harness = harness_from_name(&name);
-        crate::agent::telemetry::telemetry().counters.note_harness(harness);
+        crate::agent::telemetry::telemetry()
+            .counters
+            .note_harness(harness);
     }
 }
 

@@ -288,9 +288,7 @@ impl Engine {
     }
     pub fn set_focus(&self, id: &str, focused: bool) {
         if let Some(entry) = self.browsers.get(id) {
-            if !focused
-                && let Ok(mut state) = entry.state.lock()
-            {
+            if !focused && let Ok(mut state) = entry.state.lock() {
                 state.space_held = false;
             }
             if let Some(host) = entry.browser.host() {

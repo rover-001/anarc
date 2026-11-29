@@ -589,7 +589,11 @@ impl Anarc {
         let fallback_sizes = if let Some(pair) = &pair {
             self.split_browser_sizes(pair, content_width, height as f32)
         } else if self.active_space().active.is_some() {
-            vec![(self.active_tab_id().to_owned(), content_width.max(1.0) as i32, height)]
+            vec![(
+                self.active_tab_id().to_owned(),
+                content_width.max(1.0) as i32,
+                height,
+            )]
         } else {
             Vec::new()
         };
@@ -659,9 +663,11 @@ impl Anarc {
             if let Some(loaded) = persist::load_state() {
                 for s in &mut spaces_to_save {
                     if let Some(ext) = loaded.spaces.iter().find(|e| e.id == s.id)
-                        && s.peer_ips.is_empty() && !ext.peer_ips.is_empty() {
-                            s.peer_ips = ext.peer_ips.clone();
-                        }
+                        && s.peer_ips.is_empty()
+                        && !ext.peer_ips.is_empty()
+                    {
+                        s.peer_ips = ext.peer_ips.clone();
+                    }
                 }
                 for ext in loaded.spaces {
                     if (ext.name.starts_with("[Shared]") || ext.id.starts_with("shared-"))
@@ -769,7 +775,9 @@ impl Anarc {
         let Some(pair) = space.split.as_ref().filter(|pair| {
             let panes = pair.panes();
             panes.contains(&active)
-                && panes.iter().all(|id| space.tabs.iter().any(|tab| &tab.id == id))
+                && panes
+                    .iter()
+                    .all(|id| space.tabs.iter().any(|tab| &tab.id == id))
         }) else {
             return active;
         };
@@ -800,9 +808,7 @@ impl Anarc {
     }
     pub(in crate::app) fn current_split_pair(&self) -> Option<SplitPair> {
         let pair = self.stored_split_pair()?;
-        pair.panes()
-            .contains(&self.active_tab_id())
-            .then_some(pair)
+        pair.panes().contains(&self.active_tab_id()).then_some(pair)
     }
     pub(in crate::app) fn stored_split_pair(&self) -> Option<SplitPair> {
         let space = self.active_space();
@@ -829,7 +835,11 @@ impl Anarc {
             if pair.is_quad() {
                 return;
             }
-            let mut used = pair.panes().iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+            let mut used = pair
+                .panes()
+                .iter()
+                .map(|id| (*id).to_owned())
+                .collect::<Vec<_>>();
             let mut extra = Vec::new();
             let needed = if pair.third.is_some() { 1 } else { 2 };
             while extra.len() < needed {

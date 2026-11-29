@@ -1,12 +1,12 @@
 use anarc_telemetry::schema::ErrorCode;
 
+use super::telemetry::{note_dsl_call, note_error};
 use crate::agent::observe::{
     build_read_call_script, build_read_ref_call_script, build_see_call_script, execute_find,
     format_see_output, format_see_output_paged,
 };
 use crate::agent::protocol::{AgentRequest, AgentResponse};
 use crate::agent::refs::RawIndex;
-use super::telemetry::{note_dsl_call, note_error};
 
 fn doctor_header(painted: bool, initialized: bool, browsers: usize) -> String {
     let yes_no = |value| if value { "yes" } else { "no" };
@@ -18,7 +18,6 @@ fn doctor_header(painted: bool, initialized: bool, browsers: usize) -> String {
         yes_no(initialized),
     )
 }
-
 
 pub(crate) fn handle_agent_request(
     app: &mut crate::app::Anarc,
@@ -153,19 +152,22 @@ pub(crate) fn handle_agent_request(
                 | AgentRequest::Eval { .. }
                 | AgentRequest::SetValue { .. }
                 | AgentRequest::WaitFor { .. }
-        ) {
-            let ready_check = "(() => document.readyState)()";
-            if let Ok(Ok(state_str)) = app.engine.evaluate(target, ready_check).recv_blocking()
-                && state_str == "loading" {
-                    for _ in 0..15 {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                        if let Ok(Ok(s)) = app.engine.evaluate(target, ready_check).recv_blocking()
-                            && s != "loading" {
-                                break;
-                            }
-                    }
+        )
+    {
+        let ready_check = "(() => document.readyState)()";
+        if let Ok(Ok(state_str)) = app.engine.evaluate(target, ready_check).recv_blocking()
+            && state_str == "loading"
+        {
+            for _ in 0..15 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Ok(Ok(s)) = app.engine.evaluate(target, ready_check).recv_blocking()
+                    && s != "loading"
+                {
+                    break;
                 }
+            }
         }
+    }
 
     match req {
         AgentRequest::Doctor => {
@@ -376,8 +378,10 @@ pub(crate) fn handle_agent_request(
                     ref_spec = Some((selector.to_string(), 0, 0));
                 } else {
                     let see_script = build_see_call_script("all");
-                    if let Ok(Ok(raw_json)) =
-                        app.engine.evaluate(&target_tab, &see_script).recv_blocking()
+                    if let Ok(Ok(raw_json)) = app
+                        .engine
+                        .evaluate(&target_tab, &see_script)
+                        .recv_blocking()
                         && let Ok(raw_index) = serde_json::from_str::<RawIndex>(&raw_json)
                         && let Ok(mut guard) = agent_state.lock()
                     {
@@ -462,9 +466,7 @@ pub(crate) fn handle_agent_request(
             }
         }
         AgentRequest::Do {
-            tab_id,
-            delay_ms,
-            ..
+            tab_id, delay_ms, ..
         } => {
             let target_tab = tab_id.unwrap_or_else(|| app.active_tab_id().to_string());
             super::super::act::execute_dsl(app, &target_tab, &parsed_ops, delay_ms, resp_tx);
@@ -508,11 +510,12 @@ pub(crate) fn handle_agent_request(
                     match res {
                         Ok(Ok(raw_json)) => {
                             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_json)
-                                && let Some(data) = parsed.get("data").and_then(|v| v.as_str()) {
-                                    let shot_str = format!("data:image/png;base64,{data}");
-                                    let _ = resp_tx.try_send(AgentResponse::success(shot_str));
-                                    return;
-                                }
+                                && let Some(data) = parsed.get("data").and_then(|v| v.as_str())
+                            {
+                                let shot_str = format!("data:image/png;base64,{data}");
+                                let _ = resp_tx.try_send(AgentResponse::success(shot_str));
+                                return;
+                            }
                             note_error(ErrorCode::Other);
                             let _ = resp_tx
                                 .try_send(AgentResponse::err("screenshot invalid. use: see"));
@@ -544,7 +547,8 @@ pub(crate) fn handle_agent_request(
                         }
                         Ok(Err(e)) => {
                             note_error(ErrorCode::Other);
-                            let _ = resp_tx.try_send(AgentResponse::err(format!("eval failed: {e}")));
+                            let _ =
+                                resp_tx.try_send(AgentResponse::err(format!("eval failed: {e}")));
                         }
                         Err(_) => {
                             note_error(ErrorCode::Timeout);
@@ -713,4 +717,3 @@ pub(crate) fn compact_tabs(app: &crate::app::Anarc) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-

@@ -241,9 +241,13 @@ impl Anarc {
         self.plugins_menu_open = false;
         self.active_space = id.to_owned();
         if let Some(space) = self.spaces.iter_mut().find(|s| s.id == id)
-            && space.active.as_ref().is_none_or(|act| !space.tabs.iter().any(|t| t.id == *act)) {
-                space.active = space.tabs.first().map(|t| t.id.clone());
-            }
+            && space
+                .active
+                .as_ref()
+                .is_none_or(|act| !space.tabs.iter().any(|t| t.id == *act))
+        {
+            space.active = space.tabs.first().map(|t| t.id.clone());
+        }
         let target_theme = crate::ui::visual::theme_for_space(self.active_space());
         crate::ui::visual::update_theme_caret(target_theme, cx);
         if previous_space != id {
@@ -420,7 +424,11 @@ impl Anarc {
         if self.spaces.len() != before_len {
             changed = true;
             if !self.spaces.iter().any(|s| s.id == self.active_space) {
-                self.active_space = self.spaces.first().map(|s| s.id.clone()).unwrap_or_else(|| "personal".into());
+                self.active_space = self
+                    .spaces
+                    .first()
+                    .map(|s| s.id.clone())
+                    .unwrap_or_else(|| "personal".into());
             }
         }
 
@@ -428,12 +436,13 @@ impl Anarc {
             for ext_tab in &mut external_space.tabs {
                 if ext_tab.is_pinned()
                     && let Some(pinned) = &ext_tab.pinned_url
-                    && !pinned.is_empty() {
-                        let p_lower = pinned.to_ascii_lowercase();
-                        if !p_lower.contains("workspace.google.") && !p_lower.contains("/signin") {
-                            ext_tab.url = pinned.clone();
-                        }
+                    && !pinned.is_empty()
+                {
+                    let p_lower = pinned.to_ascii_lowercase();
+                    if !p_lower.contains("workspace.google.") && !p_lower.contains("/signin") {
+                        ext_tab.url = pinned.clone();
                     }
+                }
             }
             if let Some(local_space) = self.spaces.iter_mut().find(|s| s.id == external_space.id) {
                 if local_space.color != external_space.color
@@ -457,67 +466,87 @@ impl Anarc {
                     }
                 }
                 if local_space.tabs.len() != external_space.tabs.len()
-                    || local_space.tabs.iter().zip(&external_space.tabs).any(|(a, b)| {
-                        a.id != b.id
-                            || a.url != b.url
-                            || a.title != b.title
-                            || a.is_pinned() != b.is_pinned()
-                            || a.folder != b.folder
-                    })
+                    || local_space
+                        .tabs
+                        .iter()
+                        .zip(&external_space.tabs)
+                        .any(|(a, b)| {
+                            a.id != b.id
+                                || a.url != b.url
+                                || a.title != b.title
+                                || a.is_pinned() != b.is_pinned()
+                                || a.folder != b.folder
+                        })
                 {
                     for ext_tab in &external_space.tabs {
                         if let Some(loc_tab) = local_space.tabs.iter().find(|t| t.id == ext_tab.id)
                             && loc_tab.url != ext_tab.url
-                                && !ext_tab.url.is_empty()
-                                && ext_tab.url != "about:blank"
-                            {
-                                let ext_lower = ext_tab.url.to_ascii_lowercase();
-                                let is_landing_or_auth = ext_lower.contains("workspace.google.com")
-                                    || ext_lower.contains("google.com/gmail/about")
-                                    || ext_lower.contains("google.com/intl/")
-                                    || ext_lower.contains("accounts.google.")
-                                    || ext_lower.contains("login.microsoft")
-                                    || ext_lower.contains("login.live.com")
-                                    || ext_lower.contains("appleid.apple.com")
-                                    || ext_lower.contains("/signin/")
-                                    || ext_lower.contains("/v3/signin/")
-                                    || ext_lower.contains("/signin")
-                                    || ext_lower.contains("/login")
-                                    || ext_lower.contains("/logout")
-                                    || ext_lower.contains("/accountchooser")
-                                    || ext_lower.contains("/oauth2/")
-                                    || ext_lower.contains("/oauth/")
-                                    || ext_lower.contains("auth0.com")
-                                    || ext_lower.contains("okta.com");
-                                if !is_landing_or_auth {
-                                    self.engine.navigate(&ext_tab.id, &ext_tab.url);
-                                }
+                            && !ext_tab.url.is_empty()
+                            && ext_tab.url != "about:blank"
+                        {
+                            let ext_lower = ext_tab.url.to_ascii_lowercase();
+                            let is_landing_or_auth = ext_lower.contains("workspace.google.com")
+                                || ext_lower.contains("google.com/gmail/about")
+                                || ext_lower.contains("google.com/intl/")
+                                || ext_lower.contains("accounts.google.")
+                                || ext_lower.contains("login.microsoft")
+                                || ext_lower.contains("login.live.com")
+                                || ext_lower.contains("appleid.apple.com")
+                                || ext_lower.contains("/signin/")
+                                || ext_lower.contains("/v3/signin/")
+                                || ext_lower.contains("/signin")
+                                || ext_lower.contains("/login")
+                                || ext_lower.contains("/logout")
+                                || ext_lower.contains("/accountchooser")
+                                || ext_lower.contains("/oauth2/")
+                                || ext_lower.contains("/oauth/")
+                                || ext_lower.contains("auth0.com")
+                                || ext_lower.contains("okta.com");
+                            if !is_landing_or_auth {
+                                self.engine.navigate(&ext_tab.id, &ext_tab.url);
                             }
+                        }
                     }
                     local_space.tabs = external_space.tabs;
-                    if local_space.active.as_ref().is_none_or(|act| !local_space.tabs.iter().any(|t| t.id == *act)) {
+                    if local_space
+                        .active
+                        .as_ref()
+                        .is_none_or(|act| !local_space.tabs.iter().any(|t| t.id == *act))
+                    {
                         local_space.active = local_space.tabs.first().map(|t| t.id.clone());
                     }
                     if local_space.id == "shared-space" {
                         let cookies_file = crate::paths::config_dir().join("shared-cookies.json");
                         if cookies_file.is_file()
                             && let Ok(content) = std::fs::read_to_string(&cookies_file)
-                                && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                                    let arr_opt = if val.is_array() {
-                                        Some(val)
-                                    } else {
-                                        val.get("cookies").cloned()
-                                    };
-                                    if let Some(arr) = arr_opt && let Some(c_arr) = arr.as_array() && !c_arr.is_empty() {
-                                        let cleaned: Vec<_> = c_arr.iter().filter_map(crate::engine::devtools::sanitize_cookie_for_cdp).collect();
-                                        if !cleaned.is_empty() {
-                                            let params = serde_json::json!({ "cookies": cleaned }).to_string();
-                                            for tab in &local_space.tabs {
-                                                let _ = self.engine.devtools(&tab.id, "Network.setCookies", Some(&params));
-                                            }
-                                        }
+                            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
+                        {
+                            let arr_opt = if val.is_array() {
+                                Some(val)
+                            } else {
+                                val.get("cookies").cloned()
+                            };
+                            if let Some(arr) = arr_opt
+                                && let Some(c_arr) = arr.as_array()
+                                && !c_arr.is_empty()
+                            {
+                                let cleaned: Vec<_> = c_arr
+                                    .iter()
+                                    .filter_map(crate::engine::devtools::sanitize_cookie_for_cdp)
+                                    .collect();
+                                if !cleaned.is_empty() {
+                                    let params =
+                                        serde_json::json!({ "cookies": cleaned }).to_string();
+                                    for tab in &local_space.tabs {
+                                        let _ = self.engine.devtools(
+                                            &tab.id,
+                                            "Network.setCookies",
+                                            Some(&params),
+                                        );
                                     }
                                 }
+                            }
+                        }
                     }
                     changed = true;
                 }
@@ -560,9 +589,8 @@ impl Anarc {
                 continue;
             }
             let is_active_session = !space.peer_ips.is_empty();
-            let is_sharing_now = force
-                && self.live_share_is_host
-                && self.live_share_space_id == space.id;
+            let is_sharing_now =
+                force && self.live_share_is_host && self.live_share_space_id == space.id;
             if !is_active_session && !is_sharing_now {
                 continue;
             }
@@ -579,7 +607,9 @@ impl Anarc {
                         .filter(|id| self.engine.has_browser(id))
                         .cloned()
                 });
-            let Some(tab_id) = tab_to_query else { continue; };
+            let Some(tab_id) = tab_to_query else {
+                continue;
+            };
 
             // getAllCookies (not the URL-filtered getCookies) is required for a
             // peer to actually be signed into the same Google/work accounts:
@@ -587,9 +617,15 @@ impl Anarc {
             // gstatic.com and more, including hosts not present in the space.
             let rx = self.engine.devtools(&tab_id, "Network.getAllCookies", None);
             std::thread::spawn(move || {
-                let Ok(Ok(raw_json)) = rx.recv_blocking() else { return; };
-                let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_json) else { return; };
-                let Some(cookies) = parsed.get("cookies").and_then(|c| c.as_array()) else { return; };
+                let Ok(Ok(raw_json)) = rx.recv_blocking() else {
+                    return;
+                };
+                let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw_json) else {
+                    return;
+                };
+                let Some(cookies) = parsed.get("cookies").and_then(|c| c.as_array()) else {
+                    return;
+                };
                 if cookies.is_empty() {
                     return;
                 }
@@ -601,11 +637,13 @@ impl Anarc {
                         c.get("value").and_then(|v| v.as_str()).unwrap_or(""),
                         c.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
                         c.get("path").and_then(|v| v.as_str()).unwrap_or(""),
-                    ).hash(&mut hasher);
+                    )
+                        .hash(&mut hasher);
                 }
                 let fingerprint = hasher.finish();
                 if !force
-                    && fingerprint == SHARED_COOKIE_FINGERPRINT.load(std::sync::atomic::Ordering::Relaxed)
+                    && fingerprint
+                        == SHARED_COOKIE_FINGERPRINT.load(std::sync::atomic::Ordering::Relaxed)
                 {
                     return;
                 }
@@ -644,8 +682,12 @@ impl Anarc {
         } else {
             val.get("cookies").cloned()
         };
-        let Some(arr) = arr_opt else { return; };
-        let Some(c_arr) = arr.as_array() else { return; };
+        let Some(arr) = arr_opt else {
+            return;
+        };
+        let Some(c_arr) = arr.as_array() else {
+            return;
+        };
         if c_arr.is_empty() {
             return;
         }
@@ -659,16 +701,17 @@ impl Anarc {
         let params = serde_json::json!({ "cookies": cleaned }).to_string();
 
         let shared_space_opt = self.spaces.iter().find(|s| s.id == "shared-space");
-        let Some(shared_space) = shared_space_opt else { return; };
+        let Some(shared_space) = shared_space_opt else {
+            return;
+        };
 
         let mut to_recover: Vec<(String, String)> = Vec::new();
         for tab in &shared_space.tabs {
             if self.engine.has_browser(&tab.id) {
-                let _ = self.engine.devtools(&tab.id, "Network.setCookies", Some(&params));
-                let target_url = tab
-                    .pinned_url
-                    .as_deref()
-                    .unwrap_or(tab.url.as_str());
+                let _ = self
+                    .engine
+                    .devtools(&tab.id, "Network.setCookies", Some(&params));
+                let target_url = tab.pinned_url.as_deref().unwrap_or(tab.url.as_str());
                 if !target_url.is_empty() && !target_url.starts_with("about:") {
                     let cur_url = self
                         .engine

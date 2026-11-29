@@ -131,7 +131,9 @@ fn launch_anarc_interactive_task(launcher: &std::path::Path) -> bool {
     let task_name = format!("AnarcLaunch-{}", std::process::id());
     let tr = format!("\"{}\"", launcher.display());
     let created = std::process::Command::new("schtasks")
-        .args(["/create", "/tn", &task_name, "/tr", &tr, "/sc", "once", "/st", "00:00", "/it", "/f"])
+        .args([
+            "/create", "/tn", &task_name, "/tr", &tr, "/sc", "once", "/st", "00:00", "/it", "/f",
+        ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -811,15 +813,9 @@ fn handle_mcp_request(
                         .or_else(|| arguments.get("ref"))
                         .or_else(|| arguments.get("element"))
                         .and_then(|v| v.as_str());
-                    let mode = arguments
-                        .get("mode")
-                        .and_then(|v| v.as_str());
-                    let no_wait = arguments
-                        .get("no_wait")
-                        .and_then(|v| v.as_bool());
-                    let wait_ms = arguments
-                        .get("wait_ms")
-                        .and_then(|v| v.as_u64());
+                    let mode = arguments.get("mode").and_then(|v| v.as_str());
+                    let no_wait = arguments.get("no_wait").and_then(|v| v.as_bool());
+                    let wait_ms = arguments.get("wait_ms").and_then(|v| v.as_u64());
                     serde_json::json!({
                         "cmd": "set_value",
                         "tab_id": tab_id,
@@ -881,7 +877,9 @@ fn handle_mcp_request(
                         .or_else(|| arguments.get("element"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
-                    let files: Vec<&str> = if let Some(arr) = arguments.get("files").and_then(|v| v.as_array()) {
+                    let files: Vec<&str> = if let Some(arr) =
+                        arguments.get("files").and_then(|v| v.as_array())
+                    {
                         arr.iter().filter_map(|v| v.as_str()).collect()
                     } else if let Some(single) = arguments.get("files").and_then(|v| v.as_str()) {
                         vec![single]
@@ -1164,9 +1162,8 @@ fn merge_codex_toml(path: &std::path::Path) -> Result<bool, String> {
     } else {
         "\n"
     };
-    let addition = format!(
-        "{sep}\n[mcp_servers.anarc]\ncommand = \"anarc-ctl\"\nargs = [\"mcp\"]\n"
-    );
+    let addition =
+        format!("{sep}\n[mcp_servers.anarc]\ncommand = \"anarc-ctl\"\nargs = [\"mcp\"]\n");
     std::fs::write(path, format!("{existing}{addition}"))
         .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
     Ok(true)
@@ -1342,14 +1339,15 @@ fn source_files(root: &std::path::Path) -> Vec<PathBuf> {
         .current_dir(root)
         .output();
     if let Ok(output) = tracked
-        && output.status.success() {
-            return output
-                .stdout
-                .split(|&byte| byte == 0)
-                .filter(|name| !name.is_empty())
-                .map(|name| root.join(String::from_utf8_lossy(name).as_ref() as &str))
-                .collect();
-        }
+        && output.status.success()
+    {
+        return output
+            .stdout
+            .split(|&byte| byte == 0)
+            .filter(|name| !name.is_empty())
+            .map(|name| root.join(String::from_utf8_lossy(name).as_ref() as &str))
+            .collect();
+    }
     let mut files = Vec::new();
     for name in ["Cargo.toml", "Cargo.lock", "install.sh", "build.rs"] {
         let path = root.join(name);
@@ -1476,7 +1474,12 @@ fn handle_version() {
     let shown: Vec<String> = newer
         .iter()
         .take(3)
-        .map(|path| path.strip_prefix(root).unwrap_or(path).display().to_string())
+        .map(|path| {
+            path.strip_prefix(root)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        })
         .collect();
     println!("WARNING: {total} tracked source file(s) newer than binary");
     println!("  {}", shown.join(", "));
@@ -1817,7 +1820,10 @@ fn main() {
             })
         }
         "wait-for" | "wait_for" => {
-            let condition = filtered_args.get(1).cloned().unwrap_or_else(|| "stable".into());
+            let condition = filtered_args
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| "stable".into());
             let target = filtered_args.get(2).cloned();
             let timeout_ms = filtered_args.get(3).and_then(|s| s.parse::<u64>().ok());
             serde_json::json!({
@@ -2261,7 +2267,13 @@ mod tests {
         });
         let eval_resp = handle_mcp_request(&eval_req, &socket_path, false).unwrap();
         assert_eq!(eval_resp.get("id").unwrap().as_i64(), Some(10));
-        assert!(eval_resp.pointer("/result/isError").unwrap().as_bool().unwrap());
+        assert!(
+            eval_resp
+                .pointer("/result/isError")
+                .unwrap()
+                .as_bool()
+                .unwrap()
+        );
 
         // Set value dispatch with ref and text aliases
         let set_req = serde_json::json!({
@@ -2315,7 +2327,8 @@ mod tests {
 
     #[test]
     fn test_session_stats_and_reset() {
-        let temp_dir = std::env::temp_dir().join(format!("anarc-stats-test-{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("anarc-stats-test-{}", std::process::id()));
         let agent_dir = temp_dir.join("agent");
         let _ = std::fs::remove_dir_all(&temp_dir);
         std::fs::create_dir_all(&agent_dir).unwrap();
@@ -2367,7 +2380,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let mcp_path = dir.join("config/mcp_config.json");
         std::fs::create_dir_all(mcp_path.parent().unwrap()).unwrap();
-        std::fs::write(&mcp_path, "\u{feff}{\"mcpServers\":{\"other\":{\"command\":\"foo\"}}}").unwrap();
+        std::fs::write(
+            &mcp_path,
+            "\u{feff}{\"mcpServers\":{\"other\":{\"command\":\"foo\"}}}",
+        )
+        .unwrap();
         merge_mcp_json(&mcp_path).unwrap();
         let raw = std::fs::read_to_string(&mcp_path).unwrap();
         assert!(!raw.starts_with('\u{feff}'));

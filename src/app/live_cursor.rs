@@ -247,9 +247,10 @@ pub fn record_local_keystroke(key: &str, is_ctrl_or_alt: bool, peer_ips: &[Strin
     if let Ok(mut typing) = state.local_typing.lock() {
         let now = Instant::now();
         if let Some((_, ts)) = typing.as_ref()
-            && now.duration_since(*ts) > Duration::from_millis(4000) {
-                *typing = None;
-            }
+            && now.duration_since(*ts) > Duration::from_millis(4000)
+        {
+            *typing = None;
+        }
 
         match key.to_lowercase().as_str() {
             "escape" => {
@@ -314,11 +315,7 @@ pub fn record_local_keystroke(key: &str, is_ctrl_or_alt: bool, peer_ips: &[Strin
         }
     }
 
-    let (x, y) = state
-        .last_pos
-        .lock()
-        .map(|p| *p)
-        .unwrap_or((0.5, 0.5));
+    let (x, y) = state.last_pos.lock().map(|p| *p).unwrap_or((0.5, 0.5));
 
     send_packet(x, y, typing_to_send.as_deref(), peer_ips);
 }
@@ -333,11 +330,7 @@ pub fn set_local_typing_text(text: Option<String>, peer_ips: &[String]) {
     if let Ok(mut typing) = state.local_typing.lock() {
         *typing = text.as_ref().map(|t| (t.clone(), Instant::now()));
     }
-    let (x, y) = state
-        .last_pos
-        .lock()
-        .map(|p| *p)
-        .unwrap_or((0.5, 0.5));
+    let (x, y) = state.last_pos.lock().map(|p| *p).unwrap_or((0.5, 0.5));
     send_packet(x, y, text.as_deref(), peer_ips);
 }
 
@@ -351,15 +344,15 @@ pub fn get_active_peer_cursors() -> Vec<PeerCursor> {
     let now = Instant::now();
     map.values()
         .filter(|c| {
-            now.duration_since(c.last_seen) < Duration::from_secs(3)
-                && c.name != state.local_name
+            now.duration_since(c.last_seen) < Duration::from_secs(3) && c.name != state.local_name
         })
         .map(|c| {
             let mut cursor = c.clone();
             if let Some(updated) = cursor.typing_updated
-                && now.duration_since(updated) > Duration::from_millis(3500) {
-                    cursor.typing_text = None;
-                }
+                && now.duration_since(updated) > Duration::from_millis(3500)
+            {
+                cursor.typing_text = None;
+            }
             cursor
         })
         .collect()

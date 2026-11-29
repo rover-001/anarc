@@ -160,13 +160,7 @@ impl EngineService {
         app.engine.input_click(tab_id, x, y, button);
     }
 
-    pub(crate) fn input_move(
-        &self,
-        app: &crate::app::Anarc,
-        tab_id: &str,
-        x: i32,
-        y: i32,
-    ) {
+    pub(crate) fn input_move(&self, app: &crate::app::Anarc, tab_id: &str, x: i32, y: i32) {
         app.engine.input_move(tab_id, x, y);
     }
 

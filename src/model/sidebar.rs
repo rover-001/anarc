@@ -45,11 +45,7 @@ pub(crate) fn closing_tab_row_index(
             Some(group) => members_of(group).len().div_ceil(KEPT_PER_ROW).max(1),
         }
     };
-    let kept_rows = kept_order
-        .iter()
-        .map(rows_for)
-        .sum::<usize>()
-        .max(1);
+    let kept_rows = kept_order.iter().map(rows_for).sum::<usize>().max(1);
 
     if closed.is_pinned() {
         let mut row = 1usize;
@@ -66,9 +62,8 @@ pub(crate) fn closing_tab_row_index(
                     row += 1;
                 }
                 Some(group) => {
-                    if let Some(position) = members_of(group)
-                        .iter()
-                        .position(|tab| tab.id == closed.id)
+                    if let Some(position) =
+                        members_of(group).iter().position(|tab| tab.id == closed.id)
                     {
                         return row + position / KEPT_PER_ROW;
                     }

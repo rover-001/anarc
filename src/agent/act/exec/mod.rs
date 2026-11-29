@@ -9,8 +9,8 @@ use anarc_telemetry::schema::ErrorCode;
 use super::super::policy::{PolicyConfig, resolve_secret};
 use super::super::protocol::AgentResponse;
 use super::dom::{
-    check_occlusion, click_at, dblclick_at, dom_click, press_key, ref_name,
-    resolve_semantic_coords, resolve_target_coords, submit, type_at, focus_field,
+    check_occlusion, click_at, dblclick_at, dom_click, focus_field, press_key, ref_name,
+    resolve_semantic_coords, resolve_target_coords, submit, type_at,
 };
 use super::note_error;
 use super::set_element_value;
@@ -342,9 +342,14 @@ fn execute_single_op(
         ActionOp::Drag { from, to } => {
             page_ops::execute_drag(app, tab_id, from, to, state_lock, policy_config)
         }
-        ActionOp::Paste { ref_id, text } => {
-            page_ops::execute_paste(app, tab_id, ref_id.as_deref(), text.as_deref(), state_lock, policy_config)
-        }
+        ActionOp::Paste { ref_id, text } => page_ops::execute_paste(
+            app,
+            tab_id,
+            ref_id.as_deref(),
+            text.as_deref(),
+            state_lock,
+            policy_config,
+        ),
         ActionOp::XY { x, y } => {
             check_occlusion(app, tab_id, *x, *y, "", state_lock)?;
             click_at(app, tab_id, *x, *y, policy_config)

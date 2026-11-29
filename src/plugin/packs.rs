@@ -616,7 +616,9 @@ topbar = "default"
         let base = std::env::temp_dir().join(format!(
             "lumen-pack-test-{}-{}",
             std::process::id(),
-            std::thread::current().name().unwrap_or("worker")
+            std::thread::current()
+                .name()
+                .unwrap_or("worker")
                 .replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "_")
         ));
         let _ = fs::remove_dir_all(&base);
@@ -647,7 +649,9 @@ topbar = "default"
         let root = std::env::temp_dir().join(format!(
             "lumen-pack-scan-{}-{}",
             std::process::id(),
-            std::thread::current().name().unwrap_or("worker")
+            std::thread::current()
+                .name()
+                .unwrap_or("worker")
                 .replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "_")
         ));
         let _ = fs::remove_dir_all(&root);

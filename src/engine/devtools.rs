@@ -1,10 +1,10 @@
-use cef::{
-    currently_on, dictionary_value_create, parse_json_buffer, post_task,
-    wrap_dev_tools_message_observer, wrap_task, Browser, BrowserHost, CefString,
-    DevToolsMessageObserver, ImplBrowserHost, ImplDevToolsMessageObserver, ImplTask, ImplValue,
-    JsonParserOptions, Registration, Task, ThreadId, WrapDevToolsMessageObserver, WrapTask,
-};
 use cef::rc::Rc;
+use cef::{
+    Browser, BrowserHost, CefString, DevToolsMessageObserver, ImplBrowserHost,
+    ImplDevToolsMessageObserver, ImplTask, ImplValue, JsonParserOptions, Registration, Task,
+    ThreadId, WrapDevToolsMessageObserver, WrapTask, currently_on, dictionary_value_create,
+    parse_json_buffer, post_task, wrap_dev_tools_message_observer, wrap_task,
+};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,7 +131,8 @@ impl DevToolsManager {
         if !self.sessions.contains_key(tab_id) {
             let callbacks: CallbackMap = Arc::new(Mutex::new(HashMap::new()));
             let (events_tx, _events_rx) = async_channel::bounded(128);
-            let mut observer = AnarcDevToolsObserver::new(callbacks.clone(), Some(events_tx.clone()));
+            let mut observer =
+                AnarcDevToolsObserver::new(callbacks.clone(), Some(events_tx.clone()));
             let registration = host
                 .add_dev_tools_message_observer(Some(&mut observer))
                 .ok_or_else(|| "Failed to register DevTools observer with CEF".to_string())?;
@@ -265,7 +266,8 @@ impl DevToolsManager {
             }
         };
 
-        let cdp_rx = self.execute_method(tab_id, host, "Runtime.evaluate", Some(&params_str), timeout);
+        let cdp_rx =
+            self.execute_method(tab_id, host, "Runtime.evaluate", Some(&params_str), timeout);
 
         std::thread::Builder::new()
             .name("cdp-evaluate-unpacker".into())
@@ -285,11 +287,12 @@ impl DevToolsManager {
 
     pub fn cleanup_tab(&mut self, tab_id: &str) {
         if let Some(session) = self.sessions.remove(tab_id)
-            && let Ok(mut map) = session.callbacks.lock() {
-                for (_, tx) in map.drain() {
-                    let _ = tx.try_send(Err(format!("tab closed: tab '{tab_id}' was closed")));
-                }
+            && let Ok(mut map) = session.callbacks.lock()
+        {
+            for (_, tx) in map.drain() {
+                let _ = tx.try_send(Err(format!("tab closed: tab '{tab_id}' was closed")));
             }
+        }
     }
 }
 
@@ -324,13 +327,15 @@ pub fn parse_evaluate_result(raw_json: &str) -> Result<String, String> {
             }
         }
         if let Some(unserializable) = res.get("unserializableValue")
-            && let Some(s) = unserializable.as_str() {
-                return Ok(s.to_string());
-            }
+            && let Some(s) = unserializable.as_str()
+        {
+            return Ok(s.to_string());
+        }
         if let Some(type_str) = res.get("type").and_then(|t| t.as_str())
-            && type_str == "undefined" {
-                return Ok(String::new());
-            }
+            && type_str == "undefined"
+        {
+            return Ok(String::new());
+        }
     }
 
     Ok(raw_json.to_string())
@@ -370,16 +375,18 @@ pub fn sanitize_cookie_for_cdp(c: &serde_json::Value) -> Option<serde_json::Valu
     map.insert("secure".into(), serde_json::Value::Bool(is_secure));
     map.insert("httpOnly".into(), serde_json::Value::Bool(http_only));
     if let Some(ss) = c.get("sameSite").and_then(|s| s.as_str())
-        && matches!(ss, "Strict" | "Lax" | "None") {
-            map.insert("sameSite".into(), serde_json::Value::String(ss.into()));
-            if ss == "None" {
-                map.insert("secure".into(), serde_json::Value::Bool(true));
-            }
+        && matches!(ss, "Strict" | "Lax" | "None")
+    {
+        map.insert("sameSite".into(), serde_json::Value::String(ss.into()));
+        if ss == "None" {
+            map.insert("secure".into(), serde_json::Value::Bool(true));
         }
+    }
     if let Some(exp) = c.get("expires").and_then(|e| e.as_f64())
-        && exp > 0.0 {
-            map.insert("expires".into(), serde_json::json!(exp));
-        }
+        && exp > 0.0
+    {
+        map.insert("expires".into(), serde_json::json!(exp));
+    }
     Some(serde_json::Value::Object(map))
 }
 

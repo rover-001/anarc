@@ -90,11 +90,7 @@ fn set_files_via_cdp_object(
     }
 }
 
-fn set_files_in_flattened_dom(
-    app: &mut crate::app::Anarc,
-    tab_id: &str,
-    valid_paths: &[String],
-) {
+fn set_files_in_flattened_dom(app: &mut crate::app::Anarc, tab_id: &str, valid_paths: &[String]) {
     // Fallback for cross-origin iframes (e.g. Google Picker): pierce all
     // frames via CDP DOM.getFlattenedDocument and set files by backendNodeId.
     let flat_params = serde_json::json!({ "depth": -1, "pierce": true });

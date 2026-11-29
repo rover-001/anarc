@@ -15,21 +15,30 @@ impl Render for WebViewport {
             if mode == "4" {
                 return div().size_full().into_any_element();
             }
-            if mode == "5" || mode == "6" || mode == "7" || mode == "8" || mode == "9" || mode == "10" {
+            if mode == "5"
+                || mode == "6"
+                || mode == "7"
+                || mode == "8"
+                || mode == "9"
+                || mode == "10"
+            {
                 let surface = div()
                     .id("web-view-viewport")
                     .relative()
                     .size_full()
-                    .bg(crate::ui::visual::translucent_surface(self.theme.surface, 0x30))
+                    .bg(crate::ui::visual::translucent_surface(
+                        self.theme.surface,
+                        0x30,
+                    ))
                     .rounded(px(CARD_RADIUS))
                     .overflow_hidden();
                 let surface = if mode == "6" {
-                    surface.track_focus(&self.focus_handle).cursor(
-                        match self.cursor {
+                    surface
+                        .track_focus(&self.focus_handle)
+                        .cursor(match self.cursor {
                             1 => gpui_kit::CursorStyle::IBeam,
                             _ => gpui_kit::CursorStyle::Arrow,
-                        },
-                    )
+                        })
                 } else {
                     surface
                 };
@@ -73,23 +82,15 @@ impl Render for WebViewport {
                         .on_key_down(
                             cx.listener(|_: &mut Self, _: &gpui_kit::KeyDownEvent, _, _| {}),
                         )
-                        .on_key_up(
-                            cx.listener(|_: &mut Self, _: &gpui_kit::KeyUpEvent, _, _| {}),
-                        )
+                        .on_key_up(cx.listener(|_: &mut Self, _: &gpui_kit::KeyUpEvent, _, _| {}))
                 } else {
                     surface
                 };
                 let surface = if mode == "9" || mode == "10" {
                     surface
-                        .on_scroll(
-                            cx.listener(|_: &mut Self, _: &gpui_kit::ScrollEvent, _, _| {}),
-                        )
-                        .on_pinch(
-                            cx.listener(|_: &mut Self, _: &gpui_kit::PinchEvent, _, _| {}),
-                        )
-                        .on_drop(
-                            cx.listener(|_: &mut Self, _: &gpui_kit::ExternalPaths, _, _| {}),
-                        )
+                        .on_scroll(cx.listener(|_: &mut Self, _: &gpui_kit::ScrollEvent, _, _| {}))
+                        .on_pinch(cx.listener(|_: &mut Self, _: &gpui_kit::PinchEvent, _, _| {}))
+                        .on_drop(cx.listener(|_: &mut Self, _: &gpui_kit::ExternalPaths, _, _| {}))
                 } else {
                     surface
                 };
@@ -811,6 +812,10 @@ impl Render for WebViewport {
                         this.scroll_motion.cancel();
                         return;
                     }
+                    if event.touch_phase == gpui_kit::TouchPhase::Ended {
+                        this.scroll_motion.end_gesture();
+                        return;
+                    }
                     // `discrete` marks whole-line mouse notches. Chromium sends
                     // one 120-tick wheel event per notch and does not add app-side
                     // momentum, so they must never take the precision/fling path.
@@ -958,7 +963,9 @@ impl Render for WebViewport {
 
         // TEMPORARY A/B probe: ANARC_NO_IMAGE=1 skips the per-frame texture upload.
         if std::env::var_os("ANARC_NO_IMAGE").is_some() {
-            return viewport.child(div().size_full().bg(rgb(0x101010))).into_any_element();
+            return viewport
+                .child(div().size_full().bg(rgb(0x101010)))
+                .into_any_element();
         }
         if let Some(image) = self.image.clone() {
             let preview = self
@@ -1008,7 +1015,11 @@ impl Render for WebViewport {
         if !cursors.is_empty() {
             let (vp_w, vp_h) = self.image.as_ref().map_or((1920.0, 1080.0), |img| {
                 let s = img.size(0);
-                frame_logical_size(u32::from(s.width), u32::from(s.height), window.scale_factor())
+                frame_logical_size(
+                    u32::from(s.width),
+                    u32::from(s.height),
+                    window.scale_factor(),
+                )
             });
             for cursor in cursors {
                 let px_x = cursor.x * vp_w;
@@ -1033,31 +1044,27 @@ impl Render for WebViewport {
 
                 // Peer live typing bubble
                 if let Some(ref text) = cursor.typing_text
-                    && !text.is_empty() {
-                        badge_column = badge_column.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_md()
-                                .bg(rgb(0x181825))
-                                .border_1()
-                                .border_color(p_color)
-                                .shadow_md()
-                                .text_size(px(11.0))
-                                .text_color(rgb(0xffffff))
-                                .child(div().text_size(px(10.0)).child("💬"))
-                                .child(
-                                    div()
-                                        .max_w(px(260.0))
-                                        .overflow_hidden()
-                                        .child(text.clone()),
-                                )
-                                .child(div().w(px(1.5)).h(px(11.0)).bg(p_color)),
-                        );
-                    }
+                    && !text.is_empty()
+                {
+                    badge_column = badge_column.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(rgb(0x181825))
+                            .border_1()
+                            .border_color(p_color)
+                            .shadow_md()
+                            .text_size(px(11.0))
+                            .text_color(rgb(0xffffff))
+                            .child(div().text_size(px(10.0)).child("💬"))
+                            .child(div().max_w(px(260.0)).overflow_hidden().child(text.clone()))
+                            .child(div().w(px(1.5)).h(px(11.0)).bg(p_color)),
+                    );
+                }
 
                 let overlay = div()
                     .absolute()
@@ -1118,7 +1125,9 @@ fn browser_frame(
                 return;
             }
             let image_bounds = gpui_kit::ObjectFit::Fill.get_bounds(bounds, size);
-            if let Err(error) = window.paint_image(bounds, image_bounds, corner_radii, image, 0, false) {
+            if let Err(error) =
+                window.paint_image(bounds, image_bounds, corner_radii, image, 0, false)
+            {
                 eprintln!("Anarc browser frame paint failed: {error}");
             }
         },

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::app::{CONTENT_BEZEL_X, Anarc};
+use crate::app::{Anarc, CONTENT_BEZEL_X};
 #[cfg(test)]
 use gpui_kit::px;
 
@@ -381,7 +381,13 @@ fn browser_point_at(
             (f32::from(position.y) - top - pane_y_offset).max(0.0) as i32,
         )
     } else {
-        browser_point_in_pane(position, sidebar_width, pane_offset, pane_y_offset, fullscreen)
+        browser_point_in_pane(
+            position,
+            sidebar_width,
+            pane_offset,
+            pane_y_offset,
+            fullscreen,
+        )
     }
 }
 

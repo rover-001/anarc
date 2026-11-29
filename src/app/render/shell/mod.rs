@@ -29,9 +29,10 @@ impl Anarc {
         {
             window.toggle_fullscreen();
         }
-        let sidebar_width_f32 = self
-            .sidebar_width_transition
-            .map_or_else(|| self.effective_sidebar_width(), |transition| transition.width());
+        let sidebar_width_f32 = self.sidebar_width_transition.map_or_else(
+            || self.effective_sidebar_width(),
+            |transition| transition.width(),
+        );
         // Keep a borrowed view of the active space. Cloning it here also
         // clones every tab and its strings on every browser frame render.
         let active_space = self.active_space();
@@ -270,8 +271,9 @@ impl Anarc {
                         gpui_kit::MouseButton::Left,
                         cx.listener(|this, _, _window, cx| {
                             if let Some(transition) = this.sidebar_width_transition.take() {
-                                this.sidebar_width =
-                                    transition.width().clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+                                this.sidebar_width = transition
+                                    .width()
+                                    .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
                                 this.sidebar_transition_serial =
                                     this.sidebar_transition_serial.wrapping_add(1);
                             }
@@ -668,10 +670,7 @@ impl Anarc {
             );
         }
 
-        let visible_peek = self
-            .peek
-            .clone()
-            .filter(|_| self.fullscreen_tab.is_none());
+        let visible_peek = self.peek.clone().filter(|_| self.fullscreen_tab.is_none());
         if let Some(peek) = &visible_peek {
             if self
                 .peek_last
@@ -692,7 +691,11 @@ impl Anarc {
                         .timer(ui::motion::sheet().duration())
                         .await;
                     let _ = this.update(cx, |this, cx| {
-                        if this.peek_closing.as_ref().is_some_and(|(_, id)| *id == serial) {
+                        if this
+                            .peek_closing
+                            .as_ref()
+                            .is_some_and(|(_, id)| *id == serial)
+                        {
                             this.peek_closing = None;
                             cx.notify();
                         }

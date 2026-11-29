@@ -124,7 +124,10 @@ impl Anarc {
                                 .overflow_y_scroll()
                                 .p_1()
                                 .rounded_md()
-                                .bg(crate::ui::visual::translucent_surface(modal_theme.surface, 0x30))
+                                .bg(crate::ui::visual::translucent_surface(
+                                    modal_theme.surface,
+                                    0x30,
+                                ))
                                 .border_1()
                                 .border_color(rgb(modal_theme.border))
                                 .flex()
@@ -161,8 +164,15 @@ impl Anarc {
                                         }))
                                         .text_color(rgb(modal_theme.accent))
                                         .hover(|s| {
-                                            s.bg(crate::ui::visual::translucent_surface(modal_theme.surface_hover, 0x60))
-                                                .text_color(rgb(visual::tint_rgb(modal_theme.accent, 0xffffff, 0.3)))
+                                            s.bg(crate::ui::visual::translucent_surface(
+                                                modal_theme.surface_hover,
+                                                0x60,
+                                            ))
+                                            .text_color(rgb(visual::tint_rgb(
+                                                modal_theme.accent,
+                                                0xffffff,
+                                                0.3,
+                                            )))
                                         })
                                         .active(|s| s.opacity(0.85))
                                         .cursor_pointer()
@@ -196,7 +206,10 @@ impl Anarc {
                                 .px_3()
                                 .py_2()
                                 .rounded_lg()
-                                .bg(crate::ui::visual::translucent_surface(modal_theme.surface_hover, 0x40))
+                                .bg(crate::ui::visual::translucent_surface(
+                                    modal_theme.surface_hover,
+                                    0x40,
+                                ))
                                 .text_color(rgb(modal_theme.text))
                                 .text_sm()
                                 .active(|s| s.opacity(0.85))
@@ -227,8 +240,11 @@ impl Anarc {
                                 .text_xs()
                                 .text_color(rgb(visual::panel_muted(modal_theme)))
                                 .hover(move |s| {
-                                    s.bg(crate::ui::visual::translucent_surface(modal_theme.surface_hover, 0x40))
-                                        .text_color(rgb(modal_theme.text))
+                                    s.bg(crate::ui::visual::translucent_surface(
+                                        modal_theme.surface_hover,
+                                        0x40,
+                                    ))
+                                    .text_color(rgb(modal_theme.text))
                                 })
                                 .active(|s| s.opacity(0.85))
                                 .cursor_pointer()
@@ -384,7 +400,10 @@ impl Anarc {
                                 .text_color(rgb(visual::panel_muted(theme)))
                                 .hover(move |style| {
                                     style
-                                        .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                                        .bg(crate::ui::visual::translucent_surface(
+                                            theme.surface_hover,
+                                            0x40,
+                                        ))
                                         .text_color(rgb(theme.text))
                                 })
                                 .active(|s| s.opacity(0.85))

@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use super::host_bridge::{HostApi, HostRequest, HostResponse};
 use super::permissions::PermissionGrants;
 use super::worker::WasmWorker;
-use crate::plugin::{Manifest, Plugin, PluginCtx, PluginDescriptor, PluginError, PluginHost, PluginKind};
+use crate::plugin::{
+    Manifest, Plugin, PluginCtx, PluginDescriptor, PluginError, PluginHost, PluginKind,
+};
 
 #[derive(Clone)]
 struct WasmPackage {

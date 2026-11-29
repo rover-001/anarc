@@ -1,7 +1,7 @@
 //! Web page context menu overlay (copy, save link, paste, select all, nav).
 
-use super::dismiss_backdrop;
 use super::super::*;
+use super::dismiss_backdrop;
 
 const COPY_SELECTION_FALLBACK_SCRIPT: &str = r#"(function() {
     try {
@@ -140,52 +140,52 @@ impl Anarc {
         let back_id = menu_tab_id.clone();
         let fwd_id = menu_tab_id;
 
-        panel = panel
-            .child(
-                web_menu_item("ctx-web-paste", theme, IconName::Clipboard, "Paste").on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.engine.paste(&paste_id);
-                        this.web_context_menu = None;
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                web_menu_item("ctx-web-select-all", theme, IconName::Check, "Select All")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.engine.select_all(&select_all_id);
-                        this.web_context_menu = None;
-                        cx.notify();
-                    })),
-            )
-            .child(div().h(px(1.0)).mx_1().my_0p5().bg(rgb(theme.border)))
-            .child(
-                web_menu_item("ctx-web-reload", theme, IconName::RotateCw, "Reload").on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.engine.reload(&reload_id, false);
-                        this.web_context_menu = None;
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                web_menu_item("ctx-web-back", theme, IconName::ArrowLeft, "Back").on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.engine.go_back(&back_id);
-                        this.web_context_menu = None;
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                web_menu_item("ctx-web-forward", theme, IconName::ArrowRight, "Forward").on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.engine.go_forward(&fwd_id);
-                        this.web_context_menu = None;
-                        cx.notify();
-                    }),
-                ),
-            );
+        panel =
+            panel
+                .child(
+                    web_menu_item("ctx-web-paste", theme, IconName::Clipboard, "Paste").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.engine.paste(&paste_id);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    web_menu_item("ctx-web-select-all", theme, IconName::Check, "Select All")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.engine.select_all(&select_all_id);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        })),
+                )
+                .child(div().h(px(1.0)).mx_1().my_0p5().bg(rgb(theme.border)))
+                .child(
+                    web_menu_item("ctx-web-reload", theme, IconName::RotateCw, "Reload").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.engine.reload(&reload_id, false);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    web_menu_item("ctx-web-back", theme, IconName::ArrowLeft, "Back").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.engine.go_back(&back_id);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    web_menu_item("ctx-web-forward", theme, IconName::ArrowRight, "Forward")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.engine.go_forward(&fwd_id);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        })),
+                );
 
         Some(menu_layer.child(panel).into_any_element())
     }

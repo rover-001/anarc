@@ -432,7 +432,8 @@ fn validate_install_manifest(
         });
     if !valid_id {
         return Err(
-            "plugin id must be reverse-DNS and outside the reserved anarc.* and lumen.* namespaces".into(),
+            "plugin id must be reverse-DNS and outside the reserved anarc.* and lumen.* namespaces"
+                .into(),
         );
     }
     let version = string_field(plugin, "version")?;

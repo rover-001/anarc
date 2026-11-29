@@ -14,21 +14,16 @@ pub(super) fn dismiss_backdrop(
     on_dismiss: impl Fn(&mut Anarc, &mut Window, &mut Context<Anarc>) + 'static,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .occlude()
-        .absolute()
-        .inset_0()
-        .on_mouse_down(
-            gpui_kit::MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                on_dismiss(this, window, cx);
-                if this.app_page.is_none() {
-                    this.focus_browser(window, cx);
-                }
-                cx.notify();
-            }),
-        )
+    div().id(id).occlude().absolute().inset_0().on_mouse_down(
+        gpui_kit::MouseButton::Left,
+        cx.listener(move |this, _, window, cx| {
+            on_dismiss(this, window, cx);
+            if this.app_page.is_none() {
+                this.focus_browser(window, cx);
+            }
+            cx.notify();
+        }),
+    )
 }
 
 pub(super) fn context_menu_item(

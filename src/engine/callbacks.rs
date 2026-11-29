@@ -1246,7 +1246,13 @@ fn start_popup_browser(
         .popup_serial
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tab_id = format!("{}-popup-{serial}", handler.space_id);
-    let shared = Arc::new(Mutex::new(new_shared_state(&handler.space_id, width, height, url, 1.0)));
+    let shared = Arc::new(Mutex::new(new_shared_state(
+        &handler.space_id,
+        width,
+        height,
+        url,
+        1.0,
+    )));
     let render_handler =
         LumenRenderHandler::new(shared.clone(), handler.paint_wake.clone(), tab_id.clone());
     let display_handler = LumenDisplayHandler::new(
@@ -1719,7 +1725,8 @@ pub(crate) fn run_file_picker(
 ) -> Option<Vec<String>> {
     #[cfg(target_os = "windows")]
     {
-        if let Some(paths) = run_windows_file_picker(mode, title, default_path, filters, extensions) {
+        if let Some(paths) = run_windows_file_picker(mode, title, default_path, filters, extensions)
+        {
             return Some(paths);
         }
     }

@@ -16,12 +16,13 @@ impl Engine {
             return Ok(());
         }
         if let Some(entry) = self.browsers.get(id)
-            && entry.space_id != space_id {
-                if let Some(host) = entry.browser.host() {
-                    host.close_browser(1);
-                }
-                self.browsers.remove(id);
+            && entry.space_id != space_id
+        {
+            if let Some(host) = entry.browser.host() {
+                host.close_browser(1);
             }
+            self.browsers.remove(id);
+        }
         if !self.browsers.contains_key(id) && !self.pending_browsers.contains_key(id) {
             let shared = Arc::new(Mutex::new(new_shared_state(
                 space_id,
@@ -86,17 +87,10 @@ impl Engine {
             );
 
             let mut window_info = WindowInfo::default().set_as_windowless(empty_window_handle());
-            // Drive CEF's compositor clock from GPUI's per-frame pump so OSR
-            // paints land in the same display frame as the wheel delta. A free
-            // running CEF timer drifts against the window and produces
-            // alternating fresh/stale frames during a fling. Uncapped mode
-            // keeps CEF's own free-running clock for benchmark parity.
-            let vsync_paced = !cfg!(windows)
-                && !super::uncapped_fps_requested(
-                    std::env::var_os("ANARC_UNCAPPED_FPS").as_deref(),
-                    crate::settings::load_preferences().uncapped_fps,
-                );
-            window_info.external_begin_frame_enabled = i32::from(vsync_paced);
+            // Let CEF pace OSR from windowless_frame_rate. External BeginFrames
+            // are dropped or stalled when CEF paint exceeds a 144Hz frame budget
+            // (6.94ms) or when GPUI's Wayland retry timer falls back to 60Hz.
+            window_info.external_begin_frame_enabled = 0;
             window_info.runtime_style = cef::RuntimeStyle::ALLOY;
             let start_url = CefString::from(url);
 
@@ -295,8 +289,12 @@ impl Engine {
         self.browsers.len()
     }
     pub(crate) fn log_agent_browser_miss(&self, tab_id: &str) {
-        eprintln!("anarc-agent: browser miss key={tab_id:?} live={:?} pending={:?} canceled={:?}",
-            self.browsers.keys(), self.pending_browsers.keys(), self.canceled_browsers);
+        eprintln!(
+            "anarc-agent: browser miss key={tab_id:?} live={:?} pending={:?} canceled={:?}",
+            self.browsers.keys(),
+            self.pending_browsers.keys(),
+            self.canceled_browsers
+        );
     }
     pub fn has_browser(&self, tab_id: &str) -> bool {
         self.browsers.contains_key(tab_id)
@@ -420,6 +418,7 @@ impl Engine {
     pub fn take_retired_images(&mut self) -> Vec<Arc<RenderImage>> {
         std::mem::take(&mut self.retired_images)
     }
+
     pub fn get_favicon_image(
         &self,
         tab_id: &str,
@@ -596,9 +595,7 @@ impl Engine {
         // SendExternalBeginFrame can synchronously trigger a paint callback,
         // which takes the same lock on the CEF thread.
         let visible = entry.state.lock().is_ok_and(|state| state.visible);
-        if visible
-            && let Some(host) = entry.browser.host()
-        {
+        if visible && let Some(host) = entry.browser.host() {
             host.send_external_begin_frame();
         }
     }

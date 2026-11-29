@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use crate::app::SettingsSection;
-use crate::app::{AppPage, Anarc};
+use crate::app::{Anarc, AppPage};
 use crate::engine::DownloadRecord;
 use crate::settings::{SearchEngine, SidebarMode};
 use crate::ui::visual::{self, SpaceTheme, UI_SCALE};
@@ -106,7 +106,10 @@ pub fn render(
                         .active(|style| style.opacity(0.88))
                         .hover(move |style| {
                             style
-                                .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                                .bg(crate::ui::visual::translucent_surface(
+                                    theme.surface_hover,
+                                    0x40,
+                                ))
                                 .text_color(rgb(theme.text))
                         })
                         .child(Icon::new(IconName::X))
@@ -437,84 +440,72 @@ fn settings_content(
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                section(
-                    "Tabs & workspaces",
-                    vec![
-                        ("Ctrl + T", "New tab"),
-                        ("Ctrl + W", "Close tab or this panel"),
-                        ("Ctrl + Shift + T", "Reopen closed tab"),
-                        ("Ctrl + Tab", "Next tab"),
-                        ("Ctrl + Shift + Tab", "Previous tab"),
-                        ("Ctrl + 1 … 9", "Jump to tab (9 = last)"),
-                        ("Ctrl + Shift + S", "Split / add pane pair (up to 4)"),
-                        ("Ctrl + Shift + W", "Exit split view"),
-                        ("Ctrl + Alt + ← / →", "Focus split pane"),
-                    ],
-                    theme,
-                ),
-            )
-            .child(
-                section(
-                    "Navigation & address bar",
-                    vec![
-                        ("Ctrl + L", "Focus address bar"),
-                        ("Enter", "Open typed URL or suggestion"),
-                        ("↑ / ↓", "Move address suggestion"),
-                        ("Esc", "Dismiss suggestions"),
-                        ("Alt + ← / →", "Back / forward"),
-                        ("Ctrl + R", "Reload"),
-                        ("Ctrl + Shift + R", "Hard reload"),
-                        ("Ctrl + V", "Paste into address bar"),
-                    ],
-                    theme,
-                ),
-            )
-            .child(
-                section(
-                    "Page & find",
-                    vec![
-                        ("Ctrl + F", "Find in page"),
-                        ("Enter / Shift + Enter", "Find next / previous"),
-                        ("Esc", "Close find bar"),
-                        ("Ctrl + C / X / V", "Copy / cut / paste selection"),
-                        ("Ctrl + A", "Select all"),
-                        ("Esc", "Stop page loading"),
-                    ],
-                    theme,
-                ),
-            )
-            .child(
-                section(
-                    "Tools & appearance",
-                    vec![
-                        ("Ctrl + K", "Command palette"),
-                        ("Ctrl + S", "Toggle sidebar"),
-                        ("Ctrl + Shift + B", "Toggle site shield"),
-                        ("Ctrl + Alt + R", "Reader mode"),
-                        ("Ctrl + = / − / 0", "Zoom in / out / reset"),
-                    ],
-                    theme,
-                ),
-            )
-            .child(
-                section(
-                    "Dialogs & overlays",
-                    vec![
-                        ("Esc", "Close palette, peek, or menu"),
-                        ("↑ / ↓", "Move palette selection"),
-                        ("Enter", "Run selected command"),
-                    ],
-                    theme,
-                ),
-            )
-            .child(
-                section(
-                    "Plugins",
-                    vec![("Ctrl + J", "Next tab (Vim keymap)")],
-                    theme,
-                ),
-            )
+            .child(section(
+                "Tabs & workspaces",
+                vec![
+                    ("Ctrl + T", "New tab"),
+                    ("Ctrl + W", "Close tab or this panel"),
+                    ("Ctrl + Shift + T", "Reopen closed tab"),
+                    ("Ctrl + Tab", "Next tab"),
+                    ("Ctrl + Shift + Tab", "Previous tab"),
+                    ("Ctrl + 1 … 9", "Jump to tab (9 = last)"),
+                    ("Ctrl + Shift + S", "Split / add pane pair (up to 4)"),
+                    ("Ctrl + Shift + W", "Exit split view"),
+                    ("Ctrl + Alt + ← / →", "Focus split pane"),
+                ],
+                theme,
+            ))
+            .child(section(
+                "Navigation & address bar",
+                vec![
+                    ("Ctrl + L", "Focus address bar"),
+                    ("Enter", "Open typed URL or suggestion"),
+                    ("↑ / ↓", "Move address suggestion"),
+                    ("Esc", "Dismiss suggestions"),
+                    ("Alt + ← / →", "Back / forward"),
+                    ("Ctrl + R", "Reload"),
+                    ("Ctrl + Shift + R", "Hard reload"),
+                    ("Ctrl + V", "Paste into address bar"),
+                ],
+                theme,
+            ))
+            .child(section(
+                "Page & find",
+                vec![
+                    ("Ctrl + F", "Find in page"),
+                    ("Enter / Shift + Enter", "Find next / previous"),
+                    ("Esc", "Close find bar"),
+                    ("Ctrl + C / X / V", "Copy / cut / paste selection"),
+                    ("Ctrl + A", "Select all"),
+                    ("Esc", "Stop page loading"),
+                ],
+                theme,
+            ))
+            .child(section(
+                "Tools & appearance",
+                vec![
+                    ("Ctrl + K", "Command palette"),
+                    ("Ctrl + S", "Toggle sidebar"),
+                    ("Ctrl + Shift + B", "Toggle site shield"),
+                    ("Ctrl + Alt + R", "Reader mode"),
+                    ("Ctrl + = / − / 0", "Zoom in / out / reset"),
+                ],
+                theme,
+            ))
+            .child(section(
+                "Dialogs & overlays",
+                vec![
+                    ("Esc", "Close palette, peek, or menu"),
+                    ("↑ / ↓", "Move palette selection"),
+                    ("Enter", "Run selected command"),
+                ],
+                theme,
+            ))
+            .child(section(
+                "Plugins",
+                vec![("Ctrl + J", "Next tab (Vim keymap)")],
+                theme,
+            ))
             .into_any_element(),
         SettingsSection::Plugins => plugin_manager_content(
             theme,
@@ -973,7 +964,10 @@ fn settings_tab(
             if selected {
                 style
             } else {
-                style.bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                style.bg(crate::ui::visual::translucent_surface(
+                    theme.surface_hover,
+                    0x40,
+                ))
             }
         })
         .child(label)
@@ -1041,7 +1035,10 @@ fn action_button(
         .px_3()
         .py_2()
         .rounded_md()
-        .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+        .bg(crate::ui::visual::translucent_surface(
+            theme.surface_hover,
+            0x40,
+        ))
         .text_xs()
         .text_color(rgb(theme.text))
         .hover(|style| style.bg(rgb(theme.border_hover)))

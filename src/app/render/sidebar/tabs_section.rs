@@ -1,7 +1,7 @@
 //! Split-group rows, regular tab list, and closing-tab animation overlay.
 
-use super::{SidebarTab, open_sidebar_context_menu};
 use super::super::*;
+use super::{SidebarTab, open_sidebar_context_menu};
 
 impl Anarc {
     #[allow(clippy::too_many_arguments)]
@@ -53,8 +53,7 @@ impl Anarc {
                 )
                 .into_any_element()
         };
-        let group_active =
-            !expanded && pair.panes().contains(&active_tab_id.unwrap_or_default());
+        let group_active = !expanded && pair.panes().contains(&active_tab_id.unwrap_or_default());
         let group_row = div()
             .id("split-tab-group")
             .w_full()
@@ -139,9 +138,9 @@ impl Anarc {
         if expanded {
             let animate_members = !in_space_transition
                 && !ui::motion::reduced_motion()
-                && self.split_expanded_at.is_some_and(|at| {
-                    at.elapsed() < ui::motion::row_enter().duration() * 2
-                });
+                && self
+                    .split_expanded_at
+                    .is_some_and(|at| at.elapsed() < ui::motion::row_enter().duration() * 2);
             for (pane_index, member) in members.into_iter().enumerate() {
                 sidebar_content = sidebar_content.child(render_split_member_row(
                     pane_index,
@@ -170,12 +169,15 @@ impl Anarc {
         let active_space = self.active_space();
         let mut regular_tabs = div().id("regular-tabs").w_full().flex().flex_col();
         let mut has_regular_tabs = false;
-        let inline_closing = self.closing_tab.as_ref().filter(|(space, tab, _, started, _)| {
-            space == active_space_id
-                && !tab.is_pinned()
-                && tab.folder.is_none()
-                && started.elapsed() < ui::motion::row_exit().duration()
-        });
+        let inline_closing = self
+            .closing_tab
+            .as_ref()
+            .filter(|(space, tab, _, started, _)| {
+                space == active_space_id
+                    && !tab.is_pinned()
+                    && tab.folder.is_none()
+                    && started.elapsed() < ui::motion::row_exit().duration()
+            });
         let mut inserted_closing = false;
 
         for (tab_index, (id, title, favicon)) in tabs.iter().enumerate() {
@@ -184,11 +186,8 @@ impl Anarc {
                 && tab_index >= *closing_index
             {
                 inserted_closing = true;
-                regular_tabs = regular_tabs.child(render_inline_closing_tab_row(
-                    closing_tab,
-                    *serial,
-                    theme,
-                ));
+                regular_tabs =
+                    regular_tabs.child(render_inline_closing_tab_row(closing_tab, *serial, theme));
             }
             let is_split =
                 stored_split_pair.is_some_and(|pair| pair.panes().contains(&id.as_str()));
@@ -215,11 +214,8 @@ impl Anarc {
         if let Some((_, closing_tab, _, _, serial)) = inline_closing
             && !inserted_closing
         {
-            regular_tabs = regular_tabs.child(render_inline_closing_tab_row(
-                closing_tab,
-                *serial,
-                theme,
-            ));
+            regular_tabs =
+                regular_tabs.child(render_inline_closing_tab_row(closing_tab, *serial, theme));
         }
 
         // Dropping a tab anywhere in the regular list removes it from the
@@ -635,21 +631,19 @@ fn render_split_member_row(
         }))
         .on_mouse_down(
             gpui_kit::MouseButton::Right,
-            cx.listener(
-                move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
-                    let (x, y, width, height) = tab_context_menu_position(event, window);
-                    this.tab_context_menu = Some(TabContextMenu {
-                        tab_id: member_id.clone(),
-                        showing_split_targets: false,
-                        x,
-                        y,
-                        width,
-                        height,
-                    });
-                    cx.stop_propagation();
-                    cx.notify();
-                },
-            ),
+            cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                let (x, y, width, height) = tab_context_menu_position(event, window);
+                this.tab_context_menu = Some(TabContextMenu {
+                    tab_id: member_id.clone(),
+                    showing_split_targets: false,
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+                cx.stop_propagation();
+                cx.notify();
+            }),
         );
 
     if !animate_members {

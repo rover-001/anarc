@@ -1,6 +1,6 @@
 use gpui_kit::{
-    AnimationExt as _, Context, Render, SpringAnimation, Window, assets::IconName,
-    component::Icon, div, prelude::*, px, relative, rgb,
+    AnimationExt as _, Context, Render, SpringAnimation, Window, assets::IconName, component::Icon,
+    div, prelude::*, px, relative, rgb,
 };
 
 use crate::app::Anarc;
@@ -104,7 +104,12 @@ pub(crate) fn section_tab_row(
                     row.bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
                 })
                 .when(!(selected && show_selection_background), |row| {
-                    row.hover(|row| row.bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40)))
+                    row.hover(|row| {
+                        row.bg(crate::ui::visual::translucent_surface(
+                            theme.surface_hover,
+                            0x40,
+                        ))
+                    })
                 })
                 .child(tab_list::favicon(favicon))
                 .child(
@@ -160,7 +165,10 @@ pub(crate) fn section_tab_row(
                     }
                 })
                 .ok();
-            style.bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+            style.bg(crate::ui::visual::translucent_surface(
+                theme.surface_hover,
+                0x40,
+            ))
         })
         .on_mouse_move(cx.listener(|this, _, _, cx| {
             if cx.has_active_drag()
@@ -260,9 +268,7 @@ pub(crate) fn kept_tab_box(
         .flex()
         .items_center()
         .when(expand, |el| el.px(px(visual::SIDEBAR_ROW_PADDING_X)))
-        .when(!expand, |el| {
-            el.justify_center().px(px(2.0 * UI_SCALE))
-        })
+        .when(!expand, |el| el.justify_center().px(px(2.0 * UI_SCALE)))
         .bg(if selected {
             visual::translucent_surface(tile_active, 0x40)
         } else {

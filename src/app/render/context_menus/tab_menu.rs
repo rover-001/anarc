@@ -1,7 +1,7 @@
 //! Tab context menu, split-target picker, and folder/pin actions.
 
-use super::{context_menu_item, dismiss_backdrop, sync_overlay_transition};
 use super::super::*;
+use super::{context_menu_item, dismiss_backdrop, sync_overlay_transition};
 
 impl Anarc {
     pub(super) fn render_tab_context_menu(
@@ -20,7 +20,12 @@ impl Anarc {
             self.tab_context_menu.as_ref(),
             ui::motion::popover(),
             |this, serial| {
-                if this.tab_menu_transition.closing.as_ref().is_some_and(|(_, s)| *s == serial) {
+                if this
+                    .tab_menu_transition
+                    .closing
+                    .as_ref()
+                    .is_some_and(|(_, s)| *s == serial)
+                {
                     this.tab_menu_transition.closing = None;
                 }
             },
@@ -288,8 +293,8 @@ impl Anarc {
         let new_folder_target = target_id.to_owned();
         panel = panel.child(
             context_menu_item("ctx-new-folder", theme, IconName::FolderPlus, "New space…")
-                .on_click(cx.listener(
-                    move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                .on_click(
+                    cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
                         this.open_create_folder_modal(
                             Some(new_folder_target.clone()),
                             event.position(),
@@ -297,8 +302,8 @@ impl Anarc {
                             cx,
                         );
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
         );
 
         panel = panel

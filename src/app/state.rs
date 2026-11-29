@@ -151,8 +151,11 @@ impl SidebarWidthTransition {
                 velocity: 0.0,
             };
         }
-        self.config
-            .step(self.initial, self.target, self.started.elapsed().as_secs_f32())
+        self.config.step(
+            self.initial,
+            self.target,
+            self.started.elapsed().as_secs_f32(),
+        )
     }
 
     pub(super) fn width(&self) -> f32 {
@@ -277,7 +280,8 @@ pub(crate) struct Anarc {
     pub(crate) live_share_session_generation: u64,
     pub(crate) live_share_is_host: bool,
     pub(crate) live_share_space_id: String,
-    pub(crate) pending_auth_recovery: std::collections::HashMap<String, (String, std::time::Instant)>,
+    pub(crate) pending_auth_recovery:
+        std::collections::HashMap<String, (String, std::time::Instant)>,
     pub(super) preferences: crate::settings::BrowserPreferences,
     pub(super) plugins: crate::plugin::PluginHost,
     pub(super) panel_registry: crate::plugin::PanelRegistryHandle,

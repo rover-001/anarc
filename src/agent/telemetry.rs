@@ -180,8 +180,10 @@ mod tests {
 
     #[test]
     fn build_ping_bytes_match_preview() {
-        let dir =
-            std::env::temp_dir().join(format!("anarc-agent-telemetry-preview-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "anarc-agent-telemetry-preview-{}",
+            std::process::id()
+        ));
         let config_path = dir.join("telemetry.json");
         let rollup_dir = dir.join("rollup");
         let _ = std::fs::remove_dir_all(&dir);

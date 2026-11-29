@@ -1,7 +1,7 @@
 //! Sidebar folders section with git-tree connectors.
 
-use super::SidebarTab;
 use super::super::*;
+use super::SidebarTab;
 
 impl Anarc {
     pub(super) fn render_folders_section(
@@ -91,8 +91,13 @@ impl Anarc {
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            folders_section =
-                folders_section.child(render_folder_block(folder, members, active_tab_id, theme, cx));
+            folders_section = folders_section.child(render_folder_block(
+                folder,
+                members,
+                active_tab_id,
+                theme,
+                cx,
+            ));
         }
         folders_section
     }
@@ -174,20 +179,18 @@ fn render_folder_block(
                 }))
                 .on_mouse_down(
                     gpui_kit::MouseButton::Right,
-                    cx.listener(
-                        move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
-                            let (x, y, width, height) = tab_context_menu_position(event, window);
-                            this.folder_context_menu = Some(FolderContextMenu {
-                                folder_id: context_id.clone(),
-                                x,
-                                y,
-                                width,
-                                height,
-                            });
-                            cx.stop_propagation();
-                            cx.notify();
-                        },
-                    ),
+                    cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                        let (x, y, width, height) = tab_context_menu_position(event, window);
+                        this.folder_context_menu = Some(FolderContextMenu {
+                            folder_id: context_id.clone(),
+                            x,
+                            y,
+                            width,
+                            height,
+                        });
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
                 )
                 .drag_over::<TabDrag>(move |style, _, _, _| {
                     style.bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
@@ -241,7 +244,7 @@ fn render_folder_block(
                 .top_0()
                 .w(px(1.0 * UI_SCALE))
                 .h(px(
-                    visual::TAB_ROW_HEIGHT * members.len() as f32 - visual::TAB_ROW_HEIGHT / 2.0,
+                    visual::TAB_ROW_HEIGHT * members.len() as f32 - visual::TAB_ROW_HEIGHT / 2.0
                 ))
                 .bg(rgb(theme.border)),
         );

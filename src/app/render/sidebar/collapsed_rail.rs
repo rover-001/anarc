@@ -1,7 +1,7 @@
 //! Collapsed icon-only sidebar rail.
 
-use super::SidebarTab;
 use super::super::*;
+use super::SidebarTab;
 
 impl Anarc {
     pub(super) fn render_collapsed_sidebar(
@@ -71,9 +71,7 @@ impl Anarc {
                     .justify_center()
                     .cursor_pointer()
                     .active(|style| style.opacity(0.92))
-                    .hover(|row| {
-                        row.bg(visual::translucent_surface(theme.surface_hover, 0x40))
-                    })
+                    .hover(|row| row.bg(visual::translucent_surface(theme.surface_hover, 0x40)))
                     .child(Icon::new(IconName::Plus).size(px(visual::SIDEBAR_ROW_ICON_SIZE)))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.add_tab();

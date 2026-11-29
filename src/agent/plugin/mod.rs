@@ -116,7 +116,6 @@ pub(crate) fn register(host: &mut PluginHost) {
     host.register(descriptor(), || Box::new(AgentPlugin::new()));
 }
 
-
 #[cfg(test)]
 mod tests {
     use anarc_telemetry::schema::ActionKind;

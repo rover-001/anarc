@@ -44,8 +44,7 @@ impl PluginConfig {
         // Atomic replace: a crash mid-write must never leave a truncated config
         // that loads as "no entries" and silently resets every plugin toggle.
         let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, &contents)
-            .map_err(|error| format!("{}: {error}", tmp.display()))?;
+        std::fs::write(&tmp, &contents).map_err(|error| format!("{}: {error}", tmp.display()))?;
         std::fs::rename(&tmp, &path).map_err(|error| format!("{}: {error}", path.display()))
     }
 }
@@ -67,9 +66,6 @@ mod tests {
         let encoded = toml::to_string_pretty(&config).unwrap();
         assert!(encoded.contains("enabled = false"), "{encoded}");
         let decoded: PluginConfig = toml::from_str(&encoded).unwrap();
-        assert_eq!(
-            decoded.plugins["com.example.plugin"].enabled,
-            Some(false)
-        );
+        assert_eq!(decoded.plugins["com.example.plugin"].enabled, Some(false));
     }
 }

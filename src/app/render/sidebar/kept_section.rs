@@ -1,7 +1,7 @@
 //! Kept/pinned tab grid, group-of-3 wrapping, and drag-drop slot handling.
 
-use super::{KeptTabRow, SidebarTab};
 use super::super::*;
+use super::{KeptTabRow, SidebarTab};
 
 const MAX_KEPT_PER_ROW: usize = 3;
 
@@ -20,7 +20,8 @@ impl Anarc {
         let kept_tabs = tabs
             .iter()
             .filter(|(id, _, _)| {
-                let is_split = stored_split_pair.is_some_and(|pair| pair.panes().contains(&id.as_str()));
+                let is_split =
+                    stored_split_pair.is_some_and(|pair| pair.panes().contains(&id.as_str()));
                 let is_kept = active_space
                     .tabs
                     .iter()
@@ -160,7 +161,9 @@ impl Anarc {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .drag_over::<TabDrag>(move |style, _, _, _| style.border_color(rgb(theme.accent)))
+                    .drag_over::<TabDrag>(move |style, _, _, _| {
+                        style.border_color(rgb(theme.accent))
+                    })
                     .on_drop(cx.listener(|this, drag: &TabDrag, _, cx| {
                         this.kept_drag_hovered_tab = None;
                         this.kept_drag_hover_after = false;

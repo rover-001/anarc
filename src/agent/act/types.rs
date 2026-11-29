@@ -49,7 +49,6 @@ impl DragTarget {
     }
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum DblClickTarget {
     Target(String),
@@ -156,4 +155,3 @@ pub enum ActionOp {
         condition: WaitCondition,
     },
 }
-

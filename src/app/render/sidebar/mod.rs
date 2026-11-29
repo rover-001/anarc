@@ -11,7 +11,11 @@ use super::*;
 pub(super) use controls::sidebar_logo_toggle_button;
 
 /// (tab id, title, favicon) reused by the sidebar tab lists.
-pub(super) type SidebarTab = (String, String, Option<std::sync::Arc<gpui_kit::RenderImage>>);
+pub(super) type SidebarTab = (
+    String,
+    String,
+    Option<std::sync::Arc<gpui_kit::RenderImage>>,
+);
 /// A kept tab row: an optional group label plus its member tabs.
 pub(super) type KeptTabRow = (Option<String>, Vec<SidebarTab>);
 
@@ -76,9 +80,10 @@ impl Anarc {
         let stored_split_pair = crate::plugins::split_view_enabled()
             .then(|| self.stored_split_pair())
             .flatten();
-        let sidebar_width_f32 = self
-            .sidebar_width_transition
-            .map_or_else(|| self.effective_sidebar_width(), |transition| transition.width());
+        let sidebar_width_f32 = self.sidebar_width_transition.map_or_else(
+            || self.effective_sidebar_width(),
+            |transition| transition.width(),
+        );
         let space_switch_transition = self
             .space_switch_transition
             .clone()
@@ -175,21 +180,13 @@ impl Anarc {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         sidebar_content = sidebar_content
-            .child(controls::render_sidebar_header(sidebar_collapsed, theme, cx))
-            .child(self.render_kept_section(
+            .child(controls::render_sidebar_header(
+                sidebar_collapsed,
                 theme,
-                active_tab_id,
-                tabs,
-                stored_split_pair,
                 cx,
             ))
-            .child(self.render_folders_section(
-                theme,
-                active_tab_id,
-                tabs,
-                stored_split_pair,
-                cx,
-            ));
+            .child(self.render_kept_section(theme, active_tab_id, tabs, stored_split_pair, cx))
+            .child(self.render_folders_section(theme, active_tab_id, tabs, stored_split_pair, cx));
 
         if let Some(pair) = stored_split_pair {
             sidebar_content = self.render_split_group_section(

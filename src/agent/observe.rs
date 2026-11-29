@@ -71,7 +71,10 @@ pub fn format_see_output_paged(
                 Some(n) => *n,
                 None => break,
             };
-            if next_el.kind == cur.kind && next_el.flags == cur.flags && is_similar_repeated(cur, next_el) {
+            if next_el.kind == cur.kind
+                && next_el.flags == cur.flags
+                && is_similar_repeated(cur, next_el)
+            {
                 run_end += 1;
             } else {
                 break;
@@ -80,8 +83,14 @@ pub fn format_see_output_paged(
 
         let run_len = run_end.saturating_sub(i);
         if run_len >= 5 {
-            let last_el = normals.get(run_end.saturating_sub(1)).copied().unwrap_or(cur);
-            lines.push(format!("{}-{} {} ×{}", cur.id, last_el.id, cur.name, run_len));
+            let last_el = normals
+                .get(run_end.saturating_sub(1))
+                .copied()
+                .unwrap_or(cur);
+            lines.push(format!(
+                "{}-{} {} ×{}",
+                cur.id, last_el.id, cur.name, run_len
+            ));
             i = run_end;
         } else {
             lines.push(format_element_line(cur, ""));
@@ -113,10 +122,7 @@ fn format_element_line(el: &ElementRef, prefix: &str) -> String {
     format!("{pfx}{} \"{}\"{flags_str}", el.id, el.name)
 }
 
-pub fn execute_find(
-    registry: &RefRegistry,
-    query: &str,
-) -> String {
+pub fn execute_find(registry: &RefRegistry, query: &str) -> String {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return "find: empty query".to_string();
@@ -166,7 +172,10 @@ pub fn execute_find(
         } else {
             format!(" [{}]", el.flags.join(", "))
         };
-        lines.push(format!("{} \"{}\"{flags_str} · center: ({}, {})", el.id, el.name, el.center.0, el.center.1));
+        lines.push(format!(
+            "{} \"{}\"{flags_str} · center: ({}, {})",
+            el.id, el.name, el.center.0, el.center.1
+        ));
     }
     lines.join("\n")
 }
@@ -180,9 +189,7 @@ pub fn build_see_call_script(scope: &str) -> String {
 }
 
 pub fn build_see_call_script_with_len(scope: &str, max_name_len: Option<usize>) -> String {
-    let len_arg = max_name_len
-        .map(|l| format!(", {l}"))
-        .unwrap_or_default();
+    let len_arg = max_name_len.map(|l| format!(", {l}")).unwrap_or_default();
     format!(
         "if (typeof window.__anarc_index !== 'function') {{ {INDEXER_JS} }} window.__anarc_index({}{len_arg});",
         serde_json::json!(scope)
@@ -190,7 +197,10 @@ pub fn build_see_call_script_with_len(scope: &str, max_name_len: Option<usize>) 
 }
 
 pub fn build_read_call_script(mode: &str, max: usize) -> String {
-    format!("{INDEXER_JS} window.__anarc_read({}, {max});", serde_json::json!(mode))
+    format!(
+        "{INDEXER_JS} window.__anarc_read({}, {max});",
+        serde_json::json!(mode)
+    )
 }
 
 /// Read a resolved ref's element text; fall back to whole-page extraction when
@@ -206,7 +216,10 @@ pub fn build_read_ref_call_script(path: &str, mode: &str, max: usize, x: i32, y:
 }
 
 pub fn build_stable_call_script(ms: u64) -> String {
-    format!("{} window.__anarc_wait_stable({ms});", build_indexer_injection_script())
+    format!(
+        "{} window.__anarc_wait_stable({ms});",
+        build_indexer_injection_script()
+    )
 }
 
 pub fn build_stream_call_script(quiescent_ms: u64, max_timeout_ms: u64) -> String {

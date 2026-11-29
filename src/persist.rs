@@ -50,7 +50,11 @@ pub fn load_downloads() -> Vec<DownloadRecord> {
             records
         }
         Err(error) => {
-            eprintln!("[Persistence] Failed to parse {}: {}", path.display(), error);
+            eprintln!(
+                "[Persistence] Failed to parse {}: {}",
+                path.display(),
+                error
+            );
             Vec::new()
         }
     }

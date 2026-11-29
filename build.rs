@@ -17,7 +17,9 @@ fn main() {
         // Do not gate this on the host OS: release binaries are cross-built on
         // Linux for the MSVC target, and the icon/version resource must still
         // be embedded. embed-resource uses llvm-rc for MSVC targets.
-        if let Err(e) = embed_resource::compile("assets/anarc.rc", embed_resource::NONE).manifest_optional() {
+        if let Err(e) =
+            embed_resource::compile("assets/anarc.rc", embed_resource::NONE).manifest_optional()
+        {
             eprintln!("cargo:warning=Failed to compile Windows resource: {e}");
         }
     }

@@ -3,8 +3,8 @@
 // without CEF; their helpers are only "unused" in the test configuration.
 #![cfg_attr(test, allow(dead_code))]
 
-mod app;
 pub(crate) mod agent;
+mod app;
 mod engine;
 mod history;
 mod import;
@@ -14,8 +14,8 @@ mod navigation;
 mod paths;
 mod persist;
 mod plugin;
-mod presence;
 mod plugins;
+mod presence;
 mod reader;
 mod settings;
 mod shield;
@@ -47,7 +47,10 @@ fn main() {
     {
         // Prevent glibc from thrashing mmap/munmap syscalls and page faults on 8.3MB frame buffers
         unsafe extern "C" {
-            fn mallopt(param: std::os::raw::c_int, value: std::os::raw::c_int) -> std::os::raw::c_int;
+            fn mallopt(
+                param: std::os::raw::c_int,
+                value: std::os::raw::c_int,
+            ) -> std::os::raw::c_int;
         }
         unsafe {
             mallopt(1 /* M_MMAP_THRESHOLD */, 64 * 1024 * 1024);
@@ -84,11 +87,12 @@ fn main() {
                     app_owns_titlebar_drag: true,
                     app_id: Some("anarc".into()),
                     // Pages keep animating while the window is in the
-                    // background, and the default inactive cap (~30 fps) made
-                    // them visibly stutter next to the focused window. Video
-                    // and canvas content are the reason windows stay open
-                    // beside other apps, so the same frame cadence is kept.
+                    // background or on battery/low-power mode, and the default
+                    // 30 fps / 60 fps caps make scrolling and video visibly
+                    // stutter compared to other browsers.
                     inactive_frame_interval: None,
+                    low_power_frame_interval: None,
+                    thermal_frame_interval: None,
                     ..Default::default()
                 },
                 cx,

@@ -250,13 +250,22 @@ pub(crate) mod agent_socket {
 
     pub(crate) fn resolve_socket(explicit: Option<&Path>, instance: Option<u32>) -> Discovery {
         let environment = [
-            "ANARC_CTL_SOCKET", "ANARC_SOCKET_PATH", "XDG_RUNTIME_DIR",
-            "ANARC_DATA_DIR", "HOME", "ANARC_INSTANCE_SLOT",
-        ].map(|name| (name, std::env::var_os(name)));
+            "ANARC_CTL_SOCKET",
+            "ANARC_SOCKET_PATH",
+            "XDG_RUNTIME_DIR",
+            "ANARC_DATA_DIR",
+            "HOME",
+            "ANARC_INSTANCE_SLOT",
+        ]
+        .map(|name| (name, std::env::var_os(name)));
         let [override_path, legacy_override, runtime, data, home, slot] =
             environment.each_ref().map(|(_, value)| value.as_deref());
         if let Some(path) = explicit.or_else(|| override_path.or(legacy_override).map(Path::new)) {
-            return Discovery { resolved: path.into(), bind: path.into(), environment };
+            return Discovery {
+                resolved: path.into(),
+                bind: path.into(),
+                environment,
+            };
         }
 
         let instance = instance.or_else(|| resolve_instance_slot(slot.map(OsString::from)));
@@ -267,29 +276,48 @@ pub(crate) mod agent_socket {
         let runtime = runtime.map(PathBuf::from);
         let uid = unsafe { getuid() };
         let standard_runtime = PathBuf::from(format!("/run/user/{uid}"));
-        let default_data = home.map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+        let default_data = home
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
             .join(".local/share/anarc");
-        let data_socket = data.map(PathBuf::from).map(|dir| dir.join("agent").join(&filename));
+        let data_socket = data
+            .map(PathBuf::from)
+            .map(|dir| dir.join("agent").join(&filename));
         let home_socket = default_data.join("agent").join(&filename);
-        let runtime_socket = runtime.as_ref().map(|dir| dir.join("anarc").join(&filename));
+        let runtime_socket = runtime
+            .as_ref()
+            .map(|dir| dir.join("anarc").join(&filename));
 
         // Explicit data directories keep isolated browser runs independent.
-        let bind = data_socket.as_ref().or(runtime_socket.as_ref()).unwrap_or(&home_socket).clone();
+        let bind = data_socket
+            .as_ref()
+            .or(runtime_socket.as_ref())
+            .unwrap_or(&home_socket)
+            .clone();
         let directories = [
             runtime.as_ref().map(|dir| dir.join("anarc")),
-            data_socket.as_ref().and_then(|path| path.parent()).map(Path::to_owned),
+            data_socket
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(Path::to_owned),
             home_socket.parent().map(Path::to_owned),
             runtime.is_none().then(|| standard_runtime.join("anarc")),
         ];
         let candidates = directories.iter().flatten().map(|dir| dir.join(&filename));
-        let is_socket = |path: &Path| fs::symlink_metadata(path).is_ok_and(|metadata| {
-            metadata.file_type().is_socket() && metadata.uid() == uid
-        });
+        let is_socket = |path: &Path| {
+            fs::symlink_metadata(path)
+                .is_ok_and(|metadata| metadata.file_type().is_socket() && metadata.uid() == uid)
+        };
         let mut resolved = candidates.into_iter().find(|path| is_socket(path));
         if resolved.is_none() && instance.is_none() {
             // A harness can lack the launcher's slot. A unique instance remains discoverable.
-            let mut sockets: Vec<_> = directories.iter().flatten()
-                .flat_map(|dir| (2..=super::MAX_INSTANCE_SLOTS).map(move |slot| dir.join(format!("ctl-{slot}.sock"))))
+            let mut sockets: Vec<_> = directories
+                .iter()
+                .flatten()
+                .flat_map(|dir| {
+                    (2..=super::MAX_INSTANCE_SLOTS)
+                        .map(move |slot| dir.join(format!("ctl-{slot}.sock")))
+                })
                 .filter(|path| is_socket(path))
                 .collect();
             sockets.sort_unstable();
@@ -303,10 +331,17 @@ pub(crate) mod agent_socket {
                 Some(runtime.unwrap_or(standard_runtime).join("anarc-agent.sock")),
                 Some(PathBuf::from(format!("/tmp/anarc-agent-{uid}.sock"))),
             ];
-            resolved = legacy_candidates.into_iter().flatten().find(|path| is_socket(path));
+            resolved = legacy_candidates
+                .into_iter()
+                .flatten()
+                .find(|path| is_socket(path));
         }
         let resolved = resolved.unwrap_or_else(|| bind.clone());
-        Discovery { resolved, bind, environment }
+        Discovery {
+            resolved,
+            bind,
+            environment,
+        }
     }
 
     fn owner_path(socket: &Path) -> PathBuf {
@@ -316,8 +351,12 @@ pub(crate) mod agent_socket {
     }
 
     pub(crate) fn lock_owner(socket: &Path, create: bool) -> io::Result<File> {
-        let file = OpenOptions::new().read(true).write(true).create(create)
-            .mode(0o600).custom_flags(0o400000 /* O_NOFOLLOW */)
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(create)
+            .mode(0o600)
+            .custom_flags(0o400000 /* O_NOFOLLOW */)
             .open(owner_path(socket))?;
         let metadata = file.metadata()?;
         if !metadata.is_file() || metadata.nlink() != 1 || metadata.uid() != unsafe { getuid() } {
@@ -331,7 +370,13 @@ pub(crate) mod agent_socket {
         let metadata = fs::symlink_metadata(socket)?;
         owner.set_len(0)?;
         owner.rewind()?;
-        writeln!(owner, "{} {} {}", std::process::id(), metadata.dev(), metadata.ino())
+        writeln!(
+            owner,
+            "{} {} {}",
+            std::process::id(),
+            metadata.dev(),
+            metadata.ino()
+        )
     }
 
     pub(crate) fn remove_dead_socket(socket: &Path, owner: &File) -> bool {
@@ -346,11 +391,18 @@ pub(crate) mod agent_socket {
         else {
             return false;
         };
-        let Ok(pid) = pid.parse::<i32>() else { return false };
-        if pid <= 0 || unsafe { kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() != Some(3) {
+        let Ok(pid) = pid.parse::<i32>() else {
+            return false;
+        };
+        if pid <= 0
+            || unsafe { kill(pid, 0) } == 0
+            || io::Error::last_os_error().raw_os_error() != Some(3)
+        {
             return false;
         }
-        let Ok(metadata) = fs::symlink_metadata(socket) else { return false };
+        let Ok(metadata) = fs::symlink_metadata(socket) else {
+            return false;
+        };
         if !metadata.file_type().is_socket()
             || metadata.uid() != unsafe { getuid() }
             || Some(metadata.dev()) != dev.parse().ok()
@@ -407,13 +459,22 @@ pub(crate) mod agent_socket {
 
     pub(crate) fn resolve_socket(explicit: Option<&Path>, instance: Option<u32>) -> Discovery {
         let environment = [
-            "ANARC_CTL_SOCKET", "ANARC_SOCKET_PATH", "ANARC_DATA_DIR",
-            "USERPROFILE", "LOCALAPPDATA", "ANARC_INSTANCE_SLOT",
-        ].map(|name| (name, std::env::var_os(name)));
+            "ANARC_CTL_SOCKET",
+            "ANARC_SOCKET_PATH",
+            "ANARC_DATA_DIR",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "ANARC_INSTANCE_SLOT",
+        ]
+        .map(|name| (name, std::env::var_os(name)));
         let [override_path, legacy_override, data, home, local, slot] =
             environment.each_ref().map(|(_, value)| value.as_deref());
         if let Some(path) = explicit.or_else(|| override_path.or(legacy_override).map(Path::new)) {
-            return Discovery { resolved: path.into(), bind: path.into(), environment };
+            return Discovery {
+                resolved: path.into(),
+                bind: path.into(),
+                environment,
+            };
         }
 
         let instance = instance.or_else(|| resolve_instance_slot(slot.map(OsString::from)));
@@ -423,14 +484,20 @@ pub(crate) mod agent_socket {
         };
         let directories: Vec<PathBuf> = [
             data.map(PathBuf::from).map(|dir| dir.join("agent")),
-            home.map(PathBuf::from).map(|dir| dir.join(".local/share/anarc/agent")),
+            home.map(PathBuf::from)
+                .map(|dir| dir.join(".local/share/anarc/agent")),
             local.map(PathBuf::from).map(|dir| dir.join("anarc/agent")),
-        ].into_iter().flatten().collect();
-        let bind = directories.first()
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let bind = directories
+            .first()
             .cloned()
             .unwrap_or_else(|| std::env::temp_dir().join("anarc/agent"))
             .join(&filename);
-        let mut candidates: Vec<PathBuf> = directories.iter().map(|dir| dir.join(&filename)).collect();
+        let mut candidates: Vec<PathBuf> =
+            directories.iter().map(|dir| dir.join(&filename)).collect();
         if instance.is_none() {
             for slot in 2..=9 {
                 for dir in &directories {
@@ -440,18 +507,29 @@ pub(crate) mod agent_socket {
         }
         candidates.sort_unstable();
         candidates.dedup();
-        let existing: Vec<PathBuf> = candidates.into_iter().filter(|path| path.is_file()).collect();
+        let existing: Vec<PathBuf> = candidates
+            .into_iter()
+            .filter(|path| path.is_file())
+            .collect();
         let resolved = if instance.is_some_and(|slot| slot > 1) {
-            existing.into_iter().find(|path| path.file_name().and_then(|n| n.to_str()) == Some(filename.as_str()))
+            existing
+                .into_iter()
+                .find(|path| path.file_name().and_then(|n| n.to_str()) == Some(filename.as_str()))
                 .unwrap_or(bind.clone())
         } else if existing.len() == 1 {
             existing.into_iter().next().unwrap_or_else(|| bind.clone())
         } else {
             // Prefer the primary slot's endpoint if several instances are up.
-            existing.into_iter().find(|path| path.file_name().and_then(|n| n.to_str()) == Some("ctl.port"))
+            existing
+                .into_iter()
+                .find(|path| path.file_name().and_then(|n| n.to_str()) == Some("ctl.port"))
                 .unwrap_or_else(|| bind.clone())
         };
-        Discovery { resolved, bind, environment }
+        Discovery {
+            resolved,
+            bind,
+            environment,
+        }
     }
 
     fn owner_path(socket: &Path) -> PathBuf {
@@ -463,7 +541,11 @@ pub(crate) mod agent_socket {
     pub(crate) fn lock_owner(socket: &Path, create: bool) -> io::Result<File> {
         let path = owner_path(socket);
         let file = if create {
-            OpenOptions::new().read(true).write(true).create(true).open(path)?
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .open(path)?
         } else {
             OpenOptions::new().read(true).open(path)?
         };
@@ -488,7 +570,9 @@ pub(crate) mod agent_socket {
         if owner.take(128).read_to_string(&mut record).is_err() {
             return false;
         }
-        let Ok(pid) = record.trim().parse::<u32>() else { return false };
+        let Ok(pid) = record.trim().parse::<u32>() else {
+            return false;
+        };
         if process_alive(pid) {
             return false;
         }
@@ -499,14 +583,24 @@ pub(crate) mod agent_socket {
     pub(crate) fn read_endpoint(path: &Path) -> io::Result<Endpoint> {
         let contents = fs::read_to_string(path)?;
         let mut lines = contents.lines();
-        let port = lines.next().ok_or_else(|| io::Error::other("invalid agent endpoint"))?
-            .trim().parse::<u16>().map_err(|_| io::Error::other("invalid agent endpoint port"))?;
-        let token = lines.next().ok_or_else(|| io::Error::other("missing agent token"))?
-            .trim().to_string();
+        let port = lines
+            .next()
+            .ok_or_else(|| io::Error::other("invalid agent endpoint"))?
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| io::Error::other("invalid agent endpoint port"))?;
+        let token = lines
+            .next()
+            .ok_or_else(|| io::Error::other("missing agent token"))?
+            .trim()
+            .to_string();
         if token.is_empty() {
             return Err(io::Error::other("empty agent token"));
         }
-        Ok(Endpoint::Tcp { addr: loopback_addr(port), token })
+        Ok(Endpoint::Tcp {
+            addr: loopback_addr(port),
+            token,
+        })
     }
 
     pub(crate) fn write_endpoint(path: &Path, port: u16, token: &str) -> io::Result<()> {

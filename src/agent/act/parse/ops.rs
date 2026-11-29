@@ -76,7 +76,10 @@ pub(super) fn parse_drag_op(s: &str) -> Result<Option<ActionOp>, String> {
     let Some(stripped) = s.strip_prefix("drag ") else {
         return Ok(None);
     };
-    let rest = stripped.trim().strip_prefix("xy ").unwrap_or(stripped.trim());
+    let rest = stripped
+        .trim()
+        .strip_prefix("xy ")
+        .unwrap_or(stripped.trim());
     let args = split_shell_args(rest);
     let drag = match args.as_slice() {
         [a, b] => DragTarget::Ref(normalize_ref_token(a).to_string())

@@ -20,8 +20,8 @@ pub(super) fn note_error(code: ErrorCode) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::types::{DblClickTarget, DragTarget, ScrollDirection, SplitAction, TabAction};
+    use super::*;
 
     #[test]
     fn parser_errors_give_next_commands() {
@@ -459,9 +459,9 @@ mod tests {
             ]
         );
 
-        let Ok(extra) = parse_dsl(
-            r#"click! @i2; click xy 120 340; type "Rank"; paste "A\tB\n1\t2""#,
-        ) else {
+        let Ok(extra) =
+            parse_dsl(r#"click! @i2; click xy 120 340; type "Rank"; paste "A\tB\n1\t2""#)
+        else {
             return;
         };
         assert_eq!(
@@ -481,9 +481,9 @@ mod tests {
             ]
         );
 
-        let Ok(ws) = parse_dsl(
-            r#"space "Work"; split; split https://sheets.new; split 1 2; split off"#,
-        ) else {
+        let Ok(ws) =
+            parse_dsl(r#"space "Work"; split; split https://sheets.new; split 1 2; split off"#)
+        else {
             return;
         };
         assert_eq!(

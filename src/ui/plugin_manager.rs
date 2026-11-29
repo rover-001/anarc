@@ -195,7 +195,10 @@ pub(crate) fn render_permission_review(
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                        .bg(crate::ui::visual::translucent_surface(
+                            theme.surface_hover,
+                            0x40,
+                        ))
                         .text_xs()
                         .text_color(rgb(theme.muted))
                         .child(install_label)
@@ -369,7 +372,10 @@ fn plugin_row(
             .px_3()
             .py_1p5()
             .rounded_md()
-            .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+            .bg(crate::ui::visual::translucent_surface(
+                theme.surface_hover,
+                0x40,
+            ))
             .text_xs()
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(rgb(theme.muted))
@@ -400,7 +406,10 @@ fn plugin_row(
                 .px_3()
                 .py_1p5()
                 .rounded_md()
-                .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                .bg(crate::ui::visual::translucent_surface(
+                    theme.surface_hover,
+                    0x40,
+                ))
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(rgb(theme.text))
@@ -428,7 +437,10 @@ fn plugin_row(
                 .px_3()
                 .py_1p5()
                 .rounded_md()
-                .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+                .bg(crate::ui::visual::translucent_surface(
+                    theme.surface_hover,
+                    0x40,
+                ))
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(rgb(theme.text))
@@ -666,7 +678,10 @@ fn action_button(
         .px_3()
         .py_1p5()
         .rounded_md()
-        .bg(crate::ui::visual::translucent_surface(theme.surface_hover, 0x40))
+        .bg(crate::ui::visual::translucent_surface(
+            theme.surface_hover,
+            0x40,
+        ))
         .text_xs()
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(rgb(theme.text))

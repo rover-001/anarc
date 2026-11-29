@@ -4,7 +4,10 @@ use super::super::policy::{ACTION_CONTEXT, PolicyConfig, confirmation_message};
 use super::note_error;
 use super::parse::{is_ref_id, normalize_ref_token, unquote};
 
-pub(super) fn resolve_tab_target(app: &crate::app::Anarc, target: Option<&str>) -> Result<String, String> {
+pub(super) fn resolve_tab_target(
+    app: &crate::app::Anarc,
+    target: Option<&str>,
+) -> Result<String, String> {
     if let Some(t) = target {
         let t = t.trim();
         if let Ok(n) = t.parse::<usize>() {
@@ -25,9 +28,9 @@ pub(super) fn resolve_tab_target(app: &crate::app::Anarc, target: Option<&str>) 
             Ok(tab.id.clone())
         } else {
             note_error(ErrorCode::NotFound);
-            Err(super::super::plugin::no_such_tab(&super::super::plugin::compact_tabs(
-                app,
-            )))
+            Err(super::super::plugin::no_such_tab(
+                &super::super::plugin::compact_tabs(app),
+            ))
         }
     } else {
         let active = app.active_tab_id();
@@ -458,7 +461,11 @@ pub fn set_element_value(
     Ok(format!("set value ({} chars)", value.len()))
 }
 
-pub(super) fn evaluate_action(app: &crate::app::Anarc, tab: &str, script: &str) -> Result<String, String> {
+pub(super) fn evaluate_action(
+    app: &crate::app::Anarc,
+    tab: &str,
+    script: &str,
+) -> Result<String, String> {
     app.engine
         .evaluate(tab, script)
         .recv_blocking()
@@ -533,19 +540,14 @@ fn resolve_ref_coords(
     tab_id: &str,
     state_lock: &std::sync::Arc<std::sync::Mutex<super::super::plugin::AgentState>>,
 ) -> Result<(i32, i32), String> {
-    let guard = state_lock
-        .lock()
-        .map_err(|_| {
-            note_error(ErrorCode::Other);
-            "state unavailable. use: status"
-        })?;
-    let registry = guard
-        .registries
-        .get(tab_id)
-        .ok_or_else(|| {
-            note_error(ErrorCode::NotFound);
-            "index missing. use: see"
-        })?;
+    let guard = state_lock.lock().map_err(|_| {
+        note_error(ErrorCode::Other);
+        "state unavailable. use: status"
+    })?;
+    let registry = guard.registries.get(tab_id).ok_or_else(|| {
+        note_error(ErrorCode::NotFound);
+        "index missing. use: see"
+    })?;
     let el = registry.resolve_ref_with_fallback(ref_id).ok_or_else(|| {
         note_error(ErrorCode::StaleRef);
         "stale ref. use: see"
@@ -741,12 +743,10 @@ pub(super) fn resolve_semantic_coords(
     tab_id: &str,
     state_lock: &std::sync::Arc<std::sync::Mutex<super::super::plugin::AgentState>>,
 ) -> Result<(i32, i32, String), String> {
-    let guard = state_lock
-        .lock()
-        .map_err(|_| {
-            note_error(ErrorCode::Other);
-            "state unavailable. use: status"
-        })?;
+    let guard = state_lock.lock().map_err(|_| {
+        note_error(ErrorCode::Other);
+        "state unavailable. use: status"
+    })?;
     let registry = guard.registries.get(tab_id).ok_or_else(|| {
         note_error(ErrorCode::NotFound);
         "index missing. use: see"
@@ -960,4 +960,3 @@ pub(super) fn parse_chord_modifiers<'a>(chord: &'a str, mods: &mut gpui_kit::Mod
         chord_trimmed
     }
 }
-

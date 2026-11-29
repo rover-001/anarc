@@ -1,7 +1,7 @@
 //! Sidebar, theme editor, space, and folder context menu overlays.
 
-use super::{context_menu_item, dismiss_backdrop, sync_overlay_transition};
 use super::super::*;
+use super::{context_menu_item, dismiss_backdrop, sync_overlay_transition};
 
 impl Anarc {
     pub(super) fn render_sidebar_context_menu(
@@ -15,7 +15,12 @@ impl Anarc {
             self.sidebar_context_menu.as_ref(),
             ui::motion::popover(),
             |this, serial| {
-                if this.sidebar_menu_transition.closing.as_ref().is_some_and(|(_, s)| *s == serial) {
+                if this
+                    .sidebar_menu_transition
+                    .closing
+                    .as_ref()
+                    .is_some_and(|(_, s)| *s == serial)
+                {
                     this.sidebar_menu_transition.closing = None;
                 }
             },
@@ -64,23 +69,33 @@ impl Anarc {
                     .child("Sidebar"),
             )
             .child(
-                context_menu_item("sidebar-create-folder", theme, IconName::FolderPlus, "Create space")
-                    .on_click(cx.listener(
-                        move |this, event: &gpui_kit::ClickEvent, window, cx| {
-                            this.sidebar_context_menu = None;
-                            this.open_create_folder_modal(None, event.position(), window, cx);
-                            cx.notify();
-                        },
-                    )),
+                context_menu_item(
+                    "sidebar-create-folder",
+                    theme,
+                    IconName::FolderPlus,
+                    "Create space",
+                )
+                .on_click(cx.listener(
+                    move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                        this.sidebar_context_menu = None;
+                        this.open_create_folder_modal(None, event.position(), window, cx);
+                        cx.notify();
+                    },
+                )),
             )
             .child(
-                context_menu_item("sidebar-change-theme", theme, IconName::Star, "Change theme")
-                    .on_click(cx.listener(
-                        move |this, event: &gpui_kit::ClickEvent, window, cx| {
-                            this.open_theme_editor(event.position(), false, window, cx);
-                            cx.notify();
-                        },
-                    )),
+                context_menu_item(
+                    "sidebar-change-theme",
+                    theme,
+                    IconName::Star,
+                    "Change theme",
+                )
+                .on_click(cx.listener(
+                    move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                        this.open_theme_editor(event.position(), false, window, cx);
+                        cx.notify();
+                    },
+                )),
             );
         let panel = panel.with_spring(
             format!(

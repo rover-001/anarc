@@ -55,11 +55,8 @@ impl Render for Anarc {
                 this.engine.set_windowless_frame_rate(paint_cap);
             })
             .detach();
-            // On Windows the per-frame pump has been observed to stall browser
-            // creation, so keep the original paint-wake path there.
-            if !cfg!(windows) {
-                schedule_frame_pump(cx, _window);
-            }
+            // Frame promotion is driven by `paint_wake` whenever CEF delivers a
+            // new OSR frame, avoiding 60Hz idle polling and 144Hz BeginFrame stalls.
 
             // Synthetic input for repeatable OSR benchmarks on Wayland, where X11
             // window automation cannot target this GPUI window.
@@ -592,9 +589,10 @@ impl Render for Anarc {
 
         #[cfg(not(test))]
         let scale = _window.scale_factor();
-        let sidebar_width_f32 = self
-            .sidebar_width_transition
-            .map_or_else(|| self.effective_sidebar_width(), |transition| transition.width());
+        let sidebar_width_f32 = self.sidebar_width_transition.map_or_else(
+            || self.effective_sidebar_width(),
+            |transition| transition.width(),
+        );
         #[cfg(not(test))]
         let bounds = _window.bounds();
         #[cfg(not(test))]
@@ -803,12 +801,7 @@ impl Render for Anarc {
                 .resize_browser(&peek.id, layout.viewport_w, layout.viewport_h);
             let mut ids: Vec<String> = split_pair.as_ref().map_or_else(
                 || vec![active_tab_id_string.clone()],
-                |pair| {
-                    pair.panes()
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect()
-                },
+                |pair| pair.panes().into_iter().map(str::to_owned).collect(),
             );
             ids.push(peek.id.clone());
             let refs = ids.iter().map(String::as_str).collect::<Vec<_>>();
@@ -902,12 +895,15 @@ impl Render for Anarc {
                         })
                         .unwrap_or_default();
                     if !split_members.is_empty() {
-                        let active_is_member = split_members.iter().any(|tab| {
-                            outgoing_space.active.as_deref() == Some(tab.id.as_str())
-                        });
+                        let active_is_member = split_members
+                            .iter()
+                            .any(|tab| outgoing_space.active.as_deref() == Some(tab.id.as_str()));
                         outgoing_rows.push((
                             tab_list::group_labels(
-                                &split_members.iter().map(|tab| tab.title.clone()).collect::<Vec<_>>(),
+                                &split_members
+                                    .iter()
+                                    .map(|tab| tab.title.clone())
+                                    .collect::<Vec<_>>(),
                             ),
                             None,
                             active_is_member && !self.split_group_expanded,
@@ -986,7 +982,9 @@ impl Render for Anarc {
                                 let remaining = ui::motion::clamp_percentage(remaining);
                                 let progress = 1.0 - remaining;
                                 overlay
-                                    .left(px(initial_offset * remaining + outgoing_offset * progress))
+                                    .left(px(
+                                        initial_offset * remaining + outgoing_offset * progress
+                                    ))
                                     .opacity(ui::motion::clamp_percentage(
                                         initial_alpha * remaining,
                                     ))
@@ -1136,18 +1134,6 @@ fn consent_button(
         .on_click(on_click)
 }
 
-/// Promote accepted OSR frames at the start of every display frame. Wheel
-/// deltas are injected in `WebViewport`'s own next-frame callback, so pumping
-/// from there would re-enter that entity; this runs on the `Anarc` entity
-/// instead and simply publishes whatever CEF has already accepted.
-#[cfg(not(test))]
-fn schedule_frame_pump(cx: &mut Context<Anarc>, window: &mut Window) {
-    cx.on_next_frame(window, |this, window, cx| {
-        this.pump_visible_frames(cx);
-        schedule_frame_pump(cx, window);
-    });
-}
-
 #[cfg(not(test))]
 impl Anarc {
     fn visible_browser_panes(&self) -> (smallvec::SmallVec<[String; 5]>, bool, Option<String>) {
@@ -1172,21 +1158,6 @@ impl Anarc {
         (visible_ids, split_active, peek_id)
     }
 
-    fn pump_visible_frames(&mut self, cx: &mut Context<Self>) {
-        let (visible_ids, split_active, peek_id) = self.visible_browser_panes();
-        for tab_id in &visible_ids {
-            self.engine.send_external_begin_frame(tab_id);
-        }
-        let dirty_tabs: Vec<&str> = visible_ids.iter().map(String::as_str).collect();
-        self.update_browser_panes(
-            &visible_ids,
-            &dirty_tabs,
-            split_active,
-            peek_id.as_deref(),
-            cx,
-        );
-    }
-
     fn update_browser_panes(
         &mut self,
         visible_ids: &[String],
@@ -1198,7 +1169,9 @@ impl Anarc {
         let mut retired_images = Vec::new();
         if dirty_tabs.contains(&visible_ids[0].as_str()) {
             let first_tab = visible_ids[0].clone();
-            let (image, cursor) = self.engine.take_viewport_frame(&first_tab, &mut retired_images);
+            let (image, cursor) = self
+                .engine
+                .take_viewport_frame(&first_tab, &mut retired_images);
             let frame_matches_target = self
                 .resize_drag
                 .target_size(&first_tab)
@@ -1246,7 +1219,9 @@ impl Anarc {
             }
         }
         if let Some(peek_id) = peek_id.filter(|id| dirty_tabs.contains(id)) {
-            let (image, cursor) = self.engine.take_viewport_frame(peek_id, &mut retired_images);
+            let (image, cursor) = self
+                .engine
+                .take_viewport_frame(peek_id, &mut retired_images);
             self.peek_web_viewport.update(cx, |viewport, cx| {
                 if viewport.set_content(
                     peek_id.to_owned(),
