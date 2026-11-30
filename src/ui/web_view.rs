@@ -160,6 +160,10 @@ impl WebViewport {
         self.image.is_some() || self.previous_image.is_some() || !self.tab_id.is_empty()
     }
 
+    pub fn focus_handle(&self) -> &gpui_kit::FocusHandle {
+        &self.focus_handle
+    }
+
     /// Drops the current frame and tab binding when the peek overlay closes.
     pub fn clear_content(&mut self) {
         self.cancel_pinch();

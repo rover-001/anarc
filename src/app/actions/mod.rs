@@ -221,16 +221,16 @@ impl Anarc {
         let web_viewport = cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
         let root_entity = cx.weak_entity();
         let second_web_viewport =
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
+            cx.new(|cx| WebViewport::new(root_entity, cx.focus_handle()));
         let root_entity = cx.weak_entity();
         let third_web_viewport =
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
+            cx.new(|cx| WebViewport::new(root_entity, cx.focus_handle()));
         let root_entity = cx.weak_entity();
         let fourth_web_viewport =
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
+            cx.new(|cx| WebViewport::new(root_entity, cx.focus_handle()));
         let root_entity = cx.weak_entity();
         let peek_web_viewport =
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
+            cx.new(|cx| WebViewport::new(root_entity, cx.focus_handle()));
         let address_subscription =
             cx.subscribe(&address, |this: &mut Anarc, _, event, cx| match event {
                 InputEvent::PressEnter { .. } => {
@@ -768,7 +768,8 @@ impl Anarc {
         self.folder_context_menu = None;
         self.web_context_menu = None;
         self.theme_editor = None;
-        window.focus(&self.browser_focus_handle, cx);
+        let focus_handle = self.active_browser_focus_handle(cx);
+        window.focus(&focus_handle, cx);
         if let Some(pair) = self.current_split_pair() {
             for tab_id in pair.panes() {
                 self.engine.set_focus(tab_id, false);
@@ -779,6 +780,17 @@ impl Anarc {
         }
         let tab_id = self.focused_tab_id().to_string();
         self.engine.set_focus(&tab_id, true);
+    }
+    pub(in crate::app) fn active_browser_focus_handle(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> gpui_kit::FocusHandle {
+        match self.focused_pane {
+            1 => self.second_web_viewport.read(cx).focus_handle().clone(),
+            2 => self.third_web_viewport.read(cx).focus_handle().clone(),
+            3 => self.fourth_web_viewport.read(cx).focus_handle().clone(),
+            _ => self.browser_focus_handle.clone(),
+        }
     }
     pub(in crate::app) fn focused_tab_id(&self) -> &str {
         let space = self.active_space();

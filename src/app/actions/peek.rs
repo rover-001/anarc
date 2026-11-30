@@ -157,7 +157,8 @@ impl Anarc {
         self.folder_context_menu = None;
         self.web_context_menu = None;
         self.theme_editor = None;
-        window.focus(&self.browser_focus_handle, cx);
+        let peek_focus = self.peek_web_viewport.read(cx).focus_handle().clone();
+        window.focus(&peek_focus, cx);
         let active = self.active_tab_id().to_owned();
         self.engine.set_focus(&active, false);
         if let Some(pair) = self.current_split_pair() {
