@@ -20,6 +20,16 @@ impl Anarc {
             .save_preferences(&self.preferences);
     }
 
+    /// ANGLE backend selection is process-wide, so this takes effect on the
+    /// next launch rather than restarting CEF in place.
+    pub(crate) fn set_vulkan_angle(&mut self, enabled: bool) {
+        self.preferences.vulkan_angle = enabled;
+        self.plugins
+            .service(crate::plugin::SETTINGS)
+            .expect("core settings service is mounted")
+            .save_preferences(&self.preferences);
+    }
+
     pub(crate) fn toggle_shield_for_active_tab(&mut self) {
         let id = self.active_tab_id().to_owned();
         let url = self

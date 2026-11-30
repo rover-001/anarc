@@ -19,6 +19,7 @@ pub fn render(
     page_zoom: f64,
     ad_blocker_enabled: bool,
     uncapped_fps: bool,
+    vulkan_angle: bool,
     has_web_site: bool,
     settings_section: SettingsSection,
     search_engine: SearchEngine,
@@ -41,6 +42,7 @@ pub fn render(
             page_zoom,
             ad_blocker_enabled,
             uncapped_fps,
+            vulkan_angle,
             has_web_site,
             settings_section,
             search_engine,
@@ -138,6 +140,7 @@ fn settings_content(
     page_zoom: f64,
     ad_blocker_enabled: bool,
     uncapped_fps: bool,
+    vulkan_angle: bool,
     has_web_site: bool,
     selected_section: SettingsSection,
     search_engine: SearchEngine,
@@ -289,6 +292,25 @@ fn settings_content(
             } else {
                 "Matches your screen refresh rate"
             };
+            let vulkan_control = crate::ui::plugin_manager::toggle_switch(
+                "settings-vulkan-angle".to_owned(),
+                vulkan_angle,
+                theme,
+                {
+                    let next = !vulkan_angle;
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_vulkan_angle(next);
+                        cx.notify();
+                    })
+                },
+            );
+            let vulkan_text = if vulkan_angle {
+                "Vulkan ANGLE enabled after restart"
+            } else if crate::engine::has_nvidia_gpu() {
+                "Auto-enabled on NVIDIA GPU"
+            } else {
+                "Off by default on non-NVIDIA GPUs (restart required)"
+            };
             div()
                 .flex()
                 .flex_col()
@@ -312,6 +334,13 @@ fn settings_content(
                     "Uncapped frame rate",
                     fps_text,
                     uncapped_control,
+                    theme,
+                ))
+                .child(setting_card(
+                    "Graphics",
+                    "Vulkan ANGLE backend",
+                    vulkan_text,
+                    vulkan_control,
                     theme,
                 ))
                 .child(setting_card(

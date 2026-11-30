@@ -415,6 +415,32 @@ pub fn has_hardware_gpu() -> bool {
     true
 }
 
+/// True when a Linux DRM card reports NVIDIA's PCI vendor ID (`0x10de`).
+/// Non-NVIDIA Linux drivers (e.g. AMD RADV) hit `SharedImageBackingFactory`
+/// GPU process crashes under `--use-angle=vulkan`, so Vulkan ANGLE is only
+/// auto-enabled on NVIDIA unless opted in via Settings or `ANARC_USE_VULKAN=1`.
+pub fn has_nvidia_gpu() -> bool {
+    static NVIDIA_GPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NVIDIA_GPU.get_or_init(|| {
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+                return entries.filter_map(Result::ok).any(|entry| {
+                    let name = entry.file_name();
+                    let name_str = name.to_string_lossy();
+                    if !name_str.starts_with("card") || name_str.contains('-') {
+                        return false;
+                    }
+                    std::fs::read_to_string(entry.path().join("device/vendor"))
+                        .map(|vendor| vendor.trim().eq_ignore_ascii_case("0x10de"))
+                        .unwrap_or(false)
+                });
+            }
+        }
+        false
+    })
+}
+
 pub fn default_user_agent() -> &'static str {
     #[cfg(target_os = "windows")]
     {
@@ -507,6 +533,20 @@ fn frame_rate_for_refresh_with_headroom(
 /// persisted Settings toggle. Both require a CEF restart to take effect.
 fn uncapped_fps_requested(env: Option<&std::ffi::OsStr>, preference: bool) -> bool {
     env.is_some_and(|value| value == "1") || preference
+}
+
+/// ANGLE/Vulkan is auto-enabled on NVIDIA GPUs and opt-in elsewhere (via the
+/// Settings toggle or `ANARC_USE_VULKAN=1`). `ANARC_NO_VULKAN` always disables it.
+fn vulkan_angle_requested(
+    no_vulkan_env: Option<&std::ffi::OsStr>,
+    use_vulkan_env: Option<&std::ffi::OsStr>,
+    preference: bool,
+    nvidia_gpu: bool,
+) -> bool {
+    if no_vulkan_env.is_some() {
+        return false;
+    }
+    use_vulkan_env.is_some_and(|value| value == "1") || preference || nvidia_gpu
 }
 
 /// Identity providers and OAuth endpoints a sign-in popup points at.
@@ -632,13 +672,14 @@ cef::wrap_app! {
                         let name = CefString::from(name);
                         command_line.append_switch(Some(&name));
                     }
+                    let preferences = crate::settings::load_preferences();
                     // By default Web content is capped to the screen refresh
                     // rate, as in Chromium/Firefox. Users can opt into the
                     // uncapped compositor in Settings (or benchmarks via env);
                     // both are applied here at CEF process startup only.
                     if uncapped_fps_requested(
                         std::env::var_os("ANARC_UNCAPPED_FPS").as_deref(),
-                        crate::settings::load_preferences().uncapped_fps,
+                        preferences.uncapped_fps,
                     ) {
                         for name in ["disable-gpu-vsync", "disable-frame-rate-limit"] {
                             let name = CefString::from(name);
@@ -648,9 +689,16 @@ cef::wrap_app! {
                     // ANGLE/Vulkan keeps the GPU compositor and Canvas 2D raster
                     // on the native driver path instead of the GL translation
                     // layer. Measured +27% DOM mutation and +19% Canvas 2D in
-                    // the single-tab benchmark on an Ada GPU; opt out where a
-                    // driver does not support it.
-                    if std::env::var_os("ANARC_NO_VULKAN").is_none() {
+                    // the single-tab benchmark on an Ada GPU; default it to
+                    // NVIDIA only because non-NVIDIA Linux drivers can crash in
+                    // MailboxVideoFrameConverter, while allowing opt-in via
+                    // Settings or ANARC_USE_VULKAN=1.
+                    if vulkan_angle_requested(
+                        std::env::var_os("ANARC_NO_VULKAN").as_deref(),
+                        std::env::var_os("ANARC_USE_VULKAN").as_deref(),
+                        preferences.vulkan_angle,
+                        has_nvidia_gpu(),
+                    ) {
                         let name = CefString::from("use-angle");
                         let value = CefString::from("vulkan");
                         command_line.append_switch_with_value(Some(&name), Some(&value));
@@ -1279,6 +1327,25 @@ mod tests {
         assert!(!uncapped_fps_requested(Some(OsStr::new("0")), false));
         assert!(uncapped_fps_requested(Some(OsStr::new("1")), false));
         assert!(uncapped_fps_requested(None, true));
+    }
+
+    #[test]
+    fn vulkan_angle_defaults_to_nvidia_or_explicit_opt_in() {
+        use std::ffi::OsStr;
+        // Non-NVIDIA defaults off unless opted in via Settings or ANARC_USE_VULKAN=1.
+        assert!(!vulkan_angle_requested(None, None, false, false));
+        assert!(!vulkan_angle_requested(None, Some(OsStr::new("0")), false, false));
+        assert!(vulkan_angle_requested(None, Some(OsStr::new("1")), false, false));
+        assert!(vulkan_angle_requested(None, None, true, false));
+        // NVIDIA auto-enables unless ANARC_NO_VULKAN is set.
+        assert!(vulkan_angle_requested(None, None, false, true));
+        assert!(!vulkan_angle_requested(Some(OsStr::new("1")), None, true, true));
+        assert!(!vulkan_angle_requested(
+            Some(OsStr::new("1")),
+            Some(OsStr::new("1")),
+            true,
+            true
+        ));
     }
 
     #[test]

@@ -198,6 +198,7 @@ impl Anarc {
                 zoom,
                 self.engine.ad_blocker_enabled(),
                 self.preferences.uncapped_fps,
+                self.preferences.vulkan_angle,
                 has_web_site,
                 self.settings_section,
                 self.preferences.search_engine,

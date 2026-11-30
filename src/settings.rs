@@ -289,6 +289,10 @@ pub(crate) struct BrowserPreferences {
     /// because the compositor switches are applied at process startup.
     #[serde(default)]
     pub(crate) uncapped_fps: bool,
+    /// Forces CEF's `--use-angle=vulkan` backend on non-NVIDIA GPUs. Requires
+    /// a restart to take effect because ANGLE is selected at process startup.
+    #[serde(default)]
+    pub(crate) vulkan_angle: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -312,6 +316,7 @@ impl Default for BrowserPreferences {
             sidebar_mode: SidebarMode::Icons,
             ad_blocker_enabled: true,
             uncapped_fps: false,
+            vulkan_angle: false,
         }
     }
 }
@@ -436,6 +441,17 @@ mod tests {
         let enabled = serde_json::from_str::<BrowserPreferences>(r#"{"uncapped_fps":true}"#)
             .expect("uncapped_fps round-trips");
         assert!(enabled.uncapped_fps);
+    }
+
+    #[test]
+    fn vulkan_angle_defaults_to_off_even_for_legacy_preferences() {
+        assert!(!BrowserPreferences::default().vulkan_angle);
+        let old =
+            serde_json::from_str::<BrowserPreferences>(r#"{"search_engine":"google"}"#).unwrap();
+        assert!(!old.vulkan_angle);
+        let enabled = serde_json::from_str::<BrowserPreferences>(r#"{"vulkan_angle":true}"#)
+            .expect("vulkan_angle round-trips");
+        assert!(enabled.vulkan_angle);
     }
 
     #[test]
