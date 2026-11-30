@@ -418,15 +418,15 @@ pub fn has_hardware_gpu() -> bool {
 pub fn default_user_agent() -> &'static str {
     #[cfg(target_os = "windows")]
     {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
     }
     #[cfg(target_os = "macos")]
     {
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
     }
 }
 
@@ -592,6 +592,9 @@ cef::wrap_app! {
                 command_line.append_switch_with_value(Some(&name), Some(&value));
                 let name = CefString::from("user-agent");
                 let value = CefString::from(default_user_agent());
+                command_line.append_switch_with_value(Some(&name), Some(&value));
+                let name = CefString::from("disable-blink-features");
+                let value = CefString::from("AutomationControlled");
                 command_line.append_switch_with_value(Some(&name), Some(&value));
                 // CEF OSR can default to pointer: none / hover: none when no
                 // native pointer device is attached to the offscreen host,

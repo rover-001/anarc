@@ -735,7 +735,12 @@ cef::wrap_render_handler! {
                 return;
             }
             if type_ == PaintElementType::POPUP {
-                let len = (width as usize) * (height as usize) * 4;
+                let Some(len) = (width as usize)
+                    .checked_mul(height as usize)
+                    .and_then(|pixels| pixels.checked_mul(4))
+                else {
+                    return;
+                };
                 let slice = unsafe { std::slice::from_raw_parts(buffer, len) };
                 let pixels = copy_frame_pixels(slice);
                 if let Some(img_buffer) = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(
