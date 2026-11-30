@@ -421,6 +421,28 @@ impl Engine {
             })
             .unwrap_or_default()
     }
+    /// Promote the latest pending OSR popup frame (e.g., `<select>` dropdown)
+    /// and return it with its view-local `(x, y, width, height)` rect when visible.
+    pub fn take_popup_frame(
+        &self,
+        tab_id: &str,
+        retired_images: &mut Vec<Arc<RenderImage>>,
+    ) -> Option<(Arc<RenderImage>, (i32, i32, i32, i32))> {
+        self.browsers
+            .get(tab_id)
+            .and_then(|entry| entry.state.lock().ok())
+            .and_then(|mut state| {
+                if let Some(image) = state.pending_popup_image.take()
+                    && let Some(previous) = state.popup_image.replace(image)
+                {
+                    retired_images.push(previous);
+                }
+                if !state.popup_visible {
+                    return None;
+                }
+                Some((state.popup_image.clone()?, state.popup_rect?))
+            })
+    }
 
     pub fn get_selected_text(&self, tab_id: &str) -> Option<String> {
         self.browsers.get(tab_id).and_then(|entry| {

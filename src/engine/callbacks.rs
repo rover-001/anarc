@@ -109,6 +109,10 @@ cef::wrap_load_handler! {
                         }
             // The clipboard script is injected once at on_load_start; running it
             // again here only recompiles a guarded no-op script.
+            let scroll_fix = CefString::from(
+                "(function(){try{var h=document.documentElement,b=document.body;if(!h||!b)return;var hs=getComputedStyle(h),bs=getComputedStyle(b);if(hs.overflowX==='hidden'&&bs.overflowX==='hidden'&&b.scrollHeight<=b.clientHeight+2&&h.scrollHeight>h.clientHeight+2){b.style.overflowX='clip';}}catch(_){}})();",
+            );
+            frame.execute_java_script(Some(&scroll_fix), None, 1);
             let url = CefStringUtf16::from(&frame.url()).to_string();
             if super::panel_scheme::is_live_share_page(&url) {
                 super::panel_scheme::run_live_share_script(frame, "\
@@ -696,6 +700,28 @@ cef::wrap_render_handler! {
             }
         }
 
+        fn on_popup_show(&self, _browser: Option<&mut Browser>, show: ::std::os::raw::c_int) {
+            let Ok(mut state) = self.shared.lock() else { return; };
+            state.popup_visible = show != 0;
+            if show == 0 {
+                state.popup_rect = None;
+                state.popup_image = None;
+                state.pending_popup_image = None;
+            }
+            state.dirty = true;
+            drop(state);
+            let _ = self.paint_wake.try_send(());
+        }
+
+        fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            let Some(rect) = rect else { return; };
+            let Ok(mut state) = self.shared.lock() else { return; };
+            state.popup_rect = Some((rect.x, rect.y, rect.width.max(1), rect.height.max(1)));
+            state.dirty = true;
+            drop(state);
+            let _ = self.paint_wake.try_send(());
+        }
+
         fn on_paint(
             &self,
             _browser: Option<&mut Browser>,
@@ -705,12 +731,30 @@ cef::wrap_render_handler! {
             width: ::std::os::raw::c_int,
             height: ::std::os::raw::c_int,
         ) {
-            // Popup widgets (e.g. <select> dropdowns) arrive as separate PET_POPUP
-            // buffers; they must not replace the main view frame.
-            if type_ != PaintElementType::VIEW {
+            if width <= 0 || height <= 0 || buffer.is_null() {
                 return;
             }
-            if width <= 0 || height <= 0 || buffer.is_null() {
+            if type_ == PaintElementType::POPUP {
+                let len = (width as usize) * (height as usize) * 4;
+                let slice = unsafe { std::slice::from_raw_parts(buffer, len) };
+                let pixels = copy_frame_pixels(slice);
+                if let Some(img_buffer) = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(
+                    width as u32,
+                    height as u32,
+                    pixels,
+                ) {
+                    let frame = image::Frame::new(img_buffer);
+                    let render_image =
+                        Arc::new(RenderImage::with_recycled_pixels(frame, recycle_frame_pixels));
+                    let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+                    state.pending_popup_image = Some(render_image);
+                    state.dirty = true;
+                    drop(state);
+                    let _ = self.paint_wake.try_send(());
+                }
+                return;
+            }
+            if type_ != PaintElementType::VIEW {
                 return;
             }
             let now = std::time::Instant::now();

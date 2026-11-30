@@ -586,11 +586,6 @@ cef::wrap_app! {
                     let name = CefString::from("ozone-platform");
                     let value = CefString::from("x11");
                     command_line.append_switch_with_value(Some(&name), Some(&value));
-                    // Chromium exposes smooth-scroll animation as an opt-in
-                    // switch on Linux. Enable it in CEF so wheel scrolling
-                    // feels like the standalone Chromium browser.
-                    let name = CefString::from("enable-smooth-scrolling");
-                    command_line.append_switch(Some(&name));
                 }
                 let name = CefString::from("renderer-process-limit");
                 let value = CefString::from("4");
@@ -793,6 +788,11 @@ pub struct BrowserSharedState {
     /// Link/image URL under the pointer at the last right-click, used by the
     /// app's web context menu to offer "Save link as...".
     pub last_context_download_url: Option<String>,
+    /// OSR popup widget state (e.g., native HTML `<select>` dropdowns).
+    pub popup_visible: bool,
+    pub popup_rect: Option<(i32, i32, i32, i32)>,
+    pub popup_image: Option<Arc<RenderImage>>,
+    pub pending_popup_image: Option<Arc<RenderImage>>,
 }
 
 /// Fresh shared state for a browser CEF is about to create. Tabs pass their
@@ -842,6 +842,10 @@ pub(super) fn new_shared_state(
         space_held: false,
         last_selected_text: None,
         last_context_download_url: None,
+        popup_visible: false,
+        popup_rect: None,
+        popup_image: None,
+        pending_popup_image: None,
     }
 }
 

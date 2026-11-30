@@ -954,6 +954,18 @@ impl Render for WebViewport {
             viewport = viewport.child(current);
         }
 
+        if let Some((popup_image, (rx, ry, rw, rh))) = &self.popup {
+            viewport = viewport.child(
+                div()
+                    .absolute()
+                    .left(px(*rx as f32))
+                    .top(px(*ry as f32))
+                    .w(px((*rw).max(1) as f32))
+                    .h(px((*rh).max(1) as f32))
+                    .child(gpui_kit::img(popup_image.clone()).size_full()),
+            );
+        }
+
         let cursors = crate::app::live_cursor::get_active_peer_cursors();
         if !cursors.is_empty() {
             let (vp_w, vp_h) = self.image.as_ref().map_or((1920.0, 1080.0), |img| {

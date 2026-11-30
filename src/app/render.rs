@@ -1188,6 +1188,9 @@ impl Anarc {
             let (image, cursor) = self
                 .engine
                 .take_viewport_frame(&first_tab, &mut retired_images);
+            let popup = self
+                .engine
+                .take_popup_frame(&first_tab, &mut retired_images);
             let frame_matches_target = self
                 .resize_drag
                 .target_size(&first_tab)
@@ -1196,13 +1199,15 @@ impl Anarc {
                 .resize_drag
                 .edge_color_until_frame(&first_tab, frame_matches_target);
             self.web_viewport.update(cx, |viewport, cx| {
-                if viewport.update_frame(
+                let mut changed = viewport.update_frame(
                     first_tab.clone(),
                     image,
                     cursor,
                     std::mem::take(&mut retired_images),
                     edge_color,
-                ) {
+                );
+                changed |= viewport.set_popup(popup);
+                if changed {
                     cx.notify();
                 }
             });
@@ -1217,18 +1222,23 @@ impl Anarc {
                 let (image, cursor) = self
                     .engine
                     .take_viewport_frame(pane_tab, &mut retired_images);
+                let popup = self
+                    .engine
+                    .take_popup_frame(pane_tab, &mut retired_images);
                 let viewport = match pane_index {
                     1 => &self.second_web_viewport,
                     2 => &self.third_web_viewport,
                     _ => &self.fourth_web_viewport,
                 };
                 viewport.update(cx, |viewport, cx| {
-                    if viewport.set_content(
+                    let mut changed = viewport.set_content(
                         pane_tab.clone(),
                         image,
                         cursor,
                         std::mem::take(&mut retired_images),
-                    ) {
+                    );
+                    changed |= viewport.set_popup(popup);
+                    if changed {
                         cx.notify();
                     }
                 });
@@ -1238,13 +1248,18 @@ impl Anarc {
             let (image, cursor) = self
                 .engine
                 .take_viewport_frame(peek_id, &mut retired_images);
+            let popup = self
+                .engine
+                .take_popup_frame(peek_id, &mut retired_images);
             self.peek_web_viewport.update(cx, |viewport, cx| {
-                if viewport.set_content(
+                let mut changed = viewport.set_content(
                     peek_id.to_owned(),
                     image,
                     cursor,
                     std::mem::take(&mut retired_images),
-                ) {
+                );
+                changed |= viewport.set_popup(popup);
+                if changed {
                     cx.notify();
                 }
             });

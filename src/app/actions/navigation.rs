@@ -382,8 +382,28 @@ impl Anarc {
             let script = format!(
                 r#"(function() {{
                     const text = {text};
-                    const active = document.activeElement;
-                    const target = active || document.body || document;
+                    function resolveActive(rootDoc) {{
+                        let el = rootDoc.activeElement;
+                        while (el) {{
+                            if (el.shadowRoot && el.shadowRoot.activeElement) {{
+                                el = el.shadowRoot.activeElement;
+                                continue;
+                            }}
+                            if (el.tagName === 'IFRAME') {{
+                                try {{
+                                    if (el.contentDocument && el.contentDocument.activeElement) {{
+                                        el = el.contentDocument.activeElement;
+                                        continue;
+                                    }}
+                                }} catch (_) {{}}
+                            }}
+                            break;
+                        }}
+                        return el;
+                    }}
+                    const active = resolveActive(document);
+                    const doc = (active && active.ownerDocument) || document;
+                    const target = active || doc.body || doc;
                     let handled = false;
                     try {{
                         const dt = new DataTransfer();
@@ -396,17 +416,36 @@ impl Anarc {
                         handled = !target.dispatchEvent(evt);
                     }} catch (_) {{}}
                     if (handled) return;
+                    try {{
+                        if (doc.execCommand && doc.execCommand('insertText', false, text)) {{
+                            return;
+                        }}
+                    }} catch (_) {{}}
                     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {{
-                        const start = active.selectionStart ?? active.value.length;
-                        const end = active.selectionEnd ?? active.value.length;
-                        active.setRangeText(text, start, end, 'end');
+                        try {{
+                            const start = typeof active.selectionStart === 'number' ? active.selectionStart : active.value.length;
+                            const end = typeof active.selectionEnd === 'number' ? active.selectionEnd : active.value.length;
+                            const next = active.value.slice(0, start) + text + active.value.slice(end);
+                            const proto = active.tagName === 'TEXTAREA'
+                                ? window.HTMLTextAreaElement.prototype
+                                : window.HTMLInputElement.prototype;
+                            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                            if (setter) {{
+                                setter.call(active, next);
+                            }} else {{
+                                active.value = next;
+                            }}
+                            if (typeof active.setSelectionRange === 'function') {{
+                                active.setSelectionRange(start + text.length, start + text.length);
+                            }}
+                        }} catch (_) {{
+                            try {{
+                                active.setRangeText(text, active.selectionStart ?? active.value.length, active.selectionEnd ?? active.value.length, 'end');
+                            }} catch (_) {{}}
+                        }}
                         active.dispatchEvent(new Event('input', {{ bubbles: true }}));
                         active.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                        return;
                     }}
-                    try {{
-                        document.execCommand('insertText', false, text);
-                    }} catch (_) {{}}
                 }})();"#,
                 text = serde_json::to_string(&text).unwrap_or_default()
             );
