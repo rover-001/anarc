@@ -60,7 +60,6 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
     let panel_registry = crate::plugin::new_panel_registry();
     let mut engine = engine::Engine::new();
     engine.set_panel_registry(panel_registry.clone());
-    let browser_focus_handle = cx.focus_handle();
     Anarc {
         spaces,
         active_space,
@@ -89,10 +88,11 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         command_input,
         command_palette_scroll: gpui_kit::UniformListScrollHandle::new(),
         sidebar_scroll: gpui_kit::ScrollHandle::new(),
-        browser_focus_handle: browser_focus_handle.clone(),
+        browser_focus_handle: cx.focus_handle(),
         web_viewport: {
             let root_entity = cx.weak_entity();
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle))
+            let focus_handle = cx.focus_handle();
+            cx.new(|_| WebViewport::new(root_entity, focus_handle))
         },
         second_web_viewport: {
             let root_entity = cx.weak_entity();
@@ -2338,46 +2338,4 @@ fn opening_many_tabs_renders_without_crashing(cx: &mut gpui::TestAppContext) {
             win_bounds
         );
     });
-}
-
-#[gpui::test]
-fn split_view_routes_focus_to_each_pane_viewport(cx: &mut gpui::TestAppContext) {
-    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (handle, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| {
-                let mut app = test_app(window, cx);
-                app.add_tab();
-                app.active_space_mut().tabs[0].url = "https://one.example".into();
-                app.active_space_mut().tabs[1].url = "https://two.example".into();
-                app.active_space_mut().split =
-                    Some(SplitPair::new("tab-1".to_owned(), "tab-2".to_owned()));
-                app
-            })
-        })
-        .expect("open test window")
-    });
-
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |app, cx| {
-            app.set_focused_pane(0);
-            app.focus_browser(window, cx);
-            assert_eq!(window.focused(cx), Some(app.browser_focus_handle.clone()));
-
-            app.set_focused_pane(1);
-            app.focus_browser(window, cx);
-            assert_eq!(
-                window.focused(cx),
-                Some(app.second_web_viewport.read(cx).focus_handle().clone())
-            );
-            assert_ne!(
-                app.browser_focus_handle,
-                app.second_web_viewport.read(cx).focus_handle().clone()
-            );
-        });
-    })
-    .unwrap();
 }

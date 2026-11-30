@@ -269,13 +269,8 @@ impl Render for WebViewport {
             }
         };
 
-        let viewport_id = if peek_mode {
-            "web-view-viewport-peek".to_owned()
-        } else {
-            format!("web-view-viewport-{pane_index}")
-        };
         let mut viewport = div()
-            .id(viewport_id)
+            .id("web-view-viewport")
             .relative()
             .track_focus(&self.focus_handle)
             .size_full()

@@ -109,8 +109,7 @@ pub(super) fn with_key_handler(root: gpui_kit::Div, cx: &mut Context<Anarc>) -> 
             let focused = this.focused_tab_id().to_string();
             this.engine.set_focus(&focused, true);
             this.browser_focused = true;
-            let focus_handle = this.active_browser_focus_handle(cx);
-            window.focus(&focus_handle, cx);
+            window.focus(&this.browser_focus_handle, cx);
             window.prevent_default();
             cx.stop_propagation();
             cx.notify();
