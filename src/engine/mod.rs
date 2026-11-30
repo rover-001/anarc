@@ -153,7 +153,7 @@ fn render_favicon(host: &str) -> Option<Arc<RenderImage>> {
     }
     let dir = favicons_dir();
     let key = dir.join(format!("{host}.png"));
-    let mut lookups = FAVICON_LOOKUPS.lock().unwrap();
+    let mut lookups = FAVICON_LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((stored_at, image)) = lookups.get(&key)
         && (image.is_some() || stored_at.elapsed() < Duration::from_secs(5))
     {
@@ -161,7 +161,7 @@ fn render_favicon(host: &str) -> Option<Arc<RenderImage>> {
     }
 
     let image = read_favicon(&dir, &host);
-    if lookups.len() >= 256
+    if lookups.len() >= 512
         && !lookups.contains_key(&key)
         && let Some(oldest) = lookups.iter().min_by_key(|(_, (time, _))| *time)
     {
@@ -194,7 +194,7 @@ pub fn save_favicon_to_disk(host: &str, image: &image::RgbaImage) {
         let _ = image.save_with_format(&alternate, image::ImageFormat::Png);
         alias_path = Some(alternate);
     }
-    let mut lookups = FAVICON_LOOKUPS.lock().unwrap();
+    let mut lookups = FAVICON_LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
     lookups.remove(&path);
     if let Some(alias_path) = alias_path {
         lookups.remove(&alias_path);

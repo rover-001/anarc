@@ -216,6 +216,7 @@ impl Anarc {
         let command_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("Search tabs, history, and actions"));
         let command_palette_scroll = gpui_kit::UniformListScrollHandle::new();
+        let sidebar_scroll = gpui_kit::ScrollHandle::new();
         let root_entity = cx.weak_entity();
         let web_viewport = cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
         let root_entity = cx.weak_entity();
@@ -308,6 +309,7 @@ impl Anarc {
             find_input,
             command_input,
             command_palette_scroll,
+            sidebar_scroll,
             browser_focus_handle,
             web_viewport,
             second_web_viewport,
@@ -726,19 +728,28 @@ impl Anarc {
         let expired = if self.plugins.is_active("lumen.lifecycle") {
             self.engine.discard_inactive()
         } else {
-            Vec::new()
+            self.engine
+                .discard_excess(&[], crate::lifecycle::MAX_LIVE_BROWSERS)
         };
-        if expired.is_empty() {
+        self.mark_tabs_discarded(expired);
+    }
+    /// Enforces the hard cap on simultaneously live CEF browsers before creating a new one.
+    pub(crate) fn evict_excess_browsers(&mut self, keep: &[&str], max_live: usize) {
+        let evicted = self.engine.discard_excess(keep, max_live);
+        self.mark_tabs_discarded(evicted);
+    }
+    fn mark_tabs_discarded(&mut self, discarded: Vec<String>) {
+        if discarded.is_empty() {
             return;
         }
         for space in &mut self.spaces {
             for tab in &mut space.tabs {
-                if expired.iter().any(|id| id == &tab.id) {
+                if discarded.iter().any(|id| id == &tab.id) {
                     tab.state = TabState::Discarded;
                 }
             }
         }
-        for tab_id in expired {
+        for tab_id in discarded {
             self.emit_plugin_text("tab.discarded", tab_id);
         }
     }

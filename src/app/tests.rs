@@ -87,6 +87,7 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         find_input,
         command_input,
         command_palette_scroll: gpui_kit::UniformListScrollHandle::new(),
+        sidebar_scroll: gpui_kit::ScrollHandle::new(),
         browser_focus_handle: cx.focus_handle(),
         web_viewport: {
             let root_entity = cx.weak_entity();
@@ -2290,4 +2291,51 @@ fn single_line_paste_drops_line_breaks_and_empty_clipboards() {
     );
     assert_eq!(single_line_paste("").as_deref(), None);
     assert_eq!(single_line_paste("\r\n").as_deref(), None);
+}
+
+#[gpui::test]
+fn opening_many_tabs_renders_without_crashing(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    view.update(cx, |app, cx| {
+        for i in 0..100 {
+            app.add_tab();
+            let id = app.active_tab_id().to_owned();
+            if let Some(tab) = app
+                .active_space_mut()
+                .tabs
+                .iter_mut()
+                .find(|tab| tab.id == id)
+            {
+                tab.url = format!("https://example.com/{i}");
+                tab.title = format!("Tab {i}");
+            }
+        }
+        assert_eq!(app.active_space().tabs.len(), 101);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let win_bounds = cx
+        .update_window(handle, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.bounds()
+        })
+        .unwrap();
+    view.read_with(cx, |app, _| {
+        assert!(
+            app.sidebar_scroll.max_offset().y > gpui_kit::px(0.0),
+            "expected sidebar to be scrollable with 101 tabs, max_offset={:?}, scroll_bounds={:?}, win_bounds={:?}",
+            app.sidebar_scroll.max_offset(),
+            app.sidebar_scroll.bounds(),
+            win_bounds
+        );
+    });
 }

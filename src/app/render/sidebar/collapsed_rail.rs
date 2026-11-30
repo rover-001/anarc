@@ -40,15 +40,26 @@ impl Anarc {
             let has_kept = !kept_tabs.is_empty();
             let has_normal = !normal_tabs.is_empty();
 
+            let mut scroll_body = div()
+                .id("collapsed-sidebar-scroll-area")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .overflow_y_scroll();
+
             for (id, _, favicon) in kept_tabs {
                 let selected = active_tab_id == Some(id.as_str());
-                sidebar_content =
-                    sidebar_content.child(collapsed_tab_row(id, favicon, selected, theme, cx));
+                scroll_body =
+                    scroll_body.child(collapsed_tab_row(id, favicon, selected, theme, cx));
             }
             if has_kept && has_normal {
-                sidebar_content = sidebar_content.child(
+                scroll_body = scroll_body.child(
                     div()
                         .id("collapsed-pins-divider")
+                        .flex_none()
                         .w_full()
                         .h(px(1.0))
                         .rounded_full()
@@ -57,12 +68,13 @@ impl Anarc {
             }
             for (id, _, favicon) in normal_tabs {
                 let selected = active_tab_id == Some(id.as_str());
-                sidebar_content =
-                    sidebar_content.child(collapsed_tab_row(id, favicon, selected, theme, cx));
+                scroll_body =
+                    scroll_body.child(collapsed_tab_row(id, favicon, selected, theme, cx));
             }
-            sidebar_content = sidebar_content.child(
+            scroll_body = scroll_body.child(
                 div()
                     .id("collapsed-new-tab-action")
+                    .flex_none()
                     .w_full()
                     .h(px(visual::TAB_ROW_HEIGHT))
                     .rounded_lg()
@@ -82,8 +94,11 @@ impl Anarc {
                         cx.notify();
                     })),
             );
+            sidebar_content = sidebar_content.child(scroll_body.child(div().flex_1()));
+        } else {
+            sidebar_content = sidebar_content.child(div().flex_1());
         }
-        sidebar_content.child(div().flex_1()).child(
+        sidebar_content.child(
             div()
                 .id("collapsed-space-icon")
                 .flex()
@@ -107,6 +122,7 @@ fn collapsed_tab_row(
 ) -> impl IntoElement {
     div()
         .id(format!("collapsed-tab-{id}"))
+        .flex_none()
         .w_full()
         .h(px(visual::TAB_ROW_HEIGHT))
         .rounded_lg()

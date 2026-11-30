@@ -16,6 +16,7 @@ impl Anarc {
         let folders = active_space.folders.clone();
         let mut folders_section = div()
             .id("folders-section")
+            .flex_none()
             .w_full()
             .mt_2()
             .flex()

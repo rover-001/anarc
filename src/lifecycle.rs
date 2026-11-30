@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 use crate::model::TabState;
 
 pub const DISCARD_AFTER: Duration = Duration::from_secs(30 * 60);
+/// Hard cap on simultaneously live CEF browsers so opening/visiting many tabs
+/// cannot exhaust renderer memory, GPU textures, or OS file descriptors.
+pub const MAX_LIVE_BROWSERS: usize = 16;
 static PLUGIN_ENABLED: AtomicBool = AtomicBool::new(true);
 
 pub(crate) fn set_plugin_enabled(enabled: bool) {
@@ -72,6 +75,45 @@ impl TabLifecycle {
         }
         expired
     }
+
+    /// Evicts the least-recently-active inactive `Live` tabs whenever the total
+    /// number of live tabs exceeds `max_live`, keeping all `active` tabs alive.
+    pub fn discard_excess_many(&mut self, active: &[String], max_live: usize) -> Vec<String> {
+        let live_count = self
+            .states
+            .values()
+            .filter(|state| **state == TabState::Live)
+            .count();
+        if live_count <= max_live {
+            return Vec::new();
+        }
+        let mut candidates: Vec<(String, Instant)> = self
+            .states
+            .iter()
+            .filter(|(id, state)| {
+                **state == TabState::Live && !active.iter().any(|active_id| active_id == *id)
+            })
+            .map(|(id, _)| {
+                let last = self
+                    .last_active
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(Instant::now);
+                (id.clone(), last)
+            })
+            .collect();
+        candidates.sort_by_key(|(_, last)| *last);
+        let to_evict = (live_count - max_live).min(candidates.len());
+        let evicted: Vec<String> = candidates
+            .into_iter()
+            .take(to_evict)
+            .map(|(id, _)| id)
+            .collect();
+        for id in &evicted {
+            self.states.insert(id.clone(), TabState::Discarded);
+        }
+        evicted
+    }
 }
 
 #[cfg(test)]
@@ -97,5 +139,22 @@ mod tests {
         assert_eq!(lifecycle.state("recent"), Some(TabState::Live));
         lifecycle.activated("old", start + DISCARD_AFTER);
         assert_eq!(lifecycle.state("old"), Some(TabState::Live));
+    }
+
+    #[test]
+    fn discards_oldest_inactive_tabs_when_exceeding_max_live() {
+        let start = Instant::now();
+        let mut lifecycle = TabLifecycle::default();
+        lifecycle.opened("oldest", start);
+        lifecycle.opened("middle", start + Duration::from_secs(5));
+        lifecycle.opened("newest", start + Duration::from_secs(10));
+        lifecycle.opened("active", start);
+
+        let evicted = lifecycle.discard_excess_many(&["active".to_owned()], 2);
+        assert_eq!(evicted, vec!["oldest".to_owned(), "middle".to_owned()]);
+        assert_eq!(lifecycle.state("oldest"), Some(TabState::Discarded));
+        assert_eq!(lifecycle.state("middle"), Some(TabState::Discarded));
+        assert_eq!(lifecycle.state("newest"), Some(TabState::Live));
+        assert_eq!(lifecycle.state("active"), Some(TabState::Live));
     }
 }

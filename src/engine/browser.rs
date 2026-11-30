@@ -269,15 +269,34 @@ impl Engine {
                 }
             }
         }
+        self.resize_state.remove(tab_id);
+        self.pressed_mouse_buttons.remove(tab_id);
+        self.visible.retain(|id| id != tab_id);
     }
     pub fn discard_inactive(&mut self) -> Vec<String> {
-        let expired = self
+        let mut expired = self
             .lifecycle
             .discard_expired_many(Instant::now(), &self.visible);
         for tab_id in &expired {
             self.close_browser_entry(tab_id);
         }
+        let excess = self.discard_excess(&[], crate::lifecycle::MAX_LIVE_BROWSERS);
+        expired.extend(excess);
         expired
+    }
+    /// Evicts the least-recently-active non-visible browsers when live count exceeds `max_live`.
+    pub fn discard_excess(&mut self, keep: &[&str], max_live: usize) -> Vec<String> {
+        let mut protected = self.visible.clone();
+        for id in keep {
+            if !protected.iter().any(|existing| existing == id) {
+                protected.push((*id).to_owned());
+            }
+        }
+        let evicted = self.lifecycle.discard_excess_many(&protected, max_live);
+        for tab_id in &evicted {
+            self.close_browser_entry(tab_id);
+        }
+        evicted
     }
     pub fn tab_state(&self, tab_id: &str) -> Option<TabState> {
         self.lifecycle.state(tab_id)
@@ -496,7 +515,7 @@ impl Engine {
             resize_debug(format_args!("resize tab={tab_id} requested={w}x{h}"));
             self.resize_state.insert(tab_id.to_owned(), (now, w, h));
             if let Some(entry) = self.browsers.get(tab_id) {
-                let mut state = entry.state.lock().unwrap();
+                let mut state = entry.state.lock().unwrap_or_else(|e| e.into_inner());
                 state.width = w;
                 state.height = h;
                 drop(state);
@@ -504,7 +523,7 @@ impl Engine {
                     host.was_resized();
                 }
             } else if let Some(state) = self.pending_browsers.get(tab_id) {
-                let mut state = state.lock().unwrap();
+                let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
                 state.width = w;
                 state.height = h;
             }

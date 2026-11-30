@@ -642,7 +642,12 @@ impl Render for Anarc {
                 && active_tab_url != "lumen://welcome"
                 && active_tab_url != "about:blank"
                 && !active_tab_url.is_empty()
-                && let Err(error) = self.engine.ensure_browser(
+            {
+                self.evict_excess_browsers(
+                    &[active_tab_id_string.as_str()],
+                    crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
+                );
+                if let Err(error) = self.engine.ensure_browser(
                     &active_space_id,
                     &active_tab_id_string,
                     &active_tab_url,
@@ -655,9 +660,9 @@ impl Render for Anarc {
                         .unwrap_or_else(|| {
                             visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
                         }),
-                )
-            {
-                eprintln!("Anarc CEF browser creation failed: {error}");
+                ) {
+                    eprintln!("Anarc CEF browser creation failed: {error}");
+                }
             }
             let pane_browsers = pane_sizes
                 .iter()
@@ -674,7 +679,12 @@ impl Render for Anarc {
                     && url != "lumen://welcome"
                     && url != "about:blank"
                     && !url.is_empty()
-                    && let Err(error) = self.engine.ensure_browser(
+                {
+                    self.evict_excess_browsers(
+                        &[active_tab_id_string.as_str(), tab_id.as_str()],
+                        crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
+                    );
+                    if let Err(error) = self.engine.ensure_browser(
                         &active_space_id,
                         tab_id,
                         url,
@@ -689,9 +699,9 @@ impl Render for Anarc {
                             .unwrap_or_else(|| {
                                 visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
                             }),
-                    )
-                {
-                    eprintln!("Anarc split browser creation failed: {error}");
+                    ) {
+                        eprintln!("Anarc split browser creation failed: {error}");
+                    }
                 }
             }
             for (tab_id, _, width, height) in &pane_browsers {
@@ -786,6 +796,12 @@ impl Render for Anarc {
                 .unwrap_or_else(|| {
                     visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
                 });
+            if !self.engine.has_browser(&peek.id) {
+                self.evict_excess_browsers(
+                    &[active_tab_id_string.as_str(), peek.id.as_str()],
+                    crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
+                );
+            }
             if let Err(error) = self.engine.ensure_browser(
                 &peek.space_id,
                 &peek.id,

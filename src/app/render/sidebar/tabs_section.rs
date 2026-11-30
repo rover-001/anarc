@@ -20,7 +20,7 @@ impl Anarc {
             .into_iter()
             .filter_map(|id| tabs.iter().find(|(tab_id, _, _)| tab_id == id))
             .collect::<Vec<_>>();
-        if members.is_empty() {
+        if members.len() < 2 {
             return sidebar_content;
         }
         let first = members[0];
@@ -56,6 +56,7 @@ impl Anarc {
         let group_active = !expanded && pair.panes().contains(&active_tab_id.unwrap_or_default());
         let group_row = div()
             .id("split-tab-group")
+            .flex_none()
             .w_full()
             .h(px(visual::TAB_ROW_HEIGHT))
             .cursor_pointer()
@@ -167,7 +168,12 @@ impl Anarc {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_space = self.active_space();
-        let mut regular_tabs = div().id("regular-tabs").w_full().flex().flex_col();
+        let mut regular_tabs = div()
+            .id("regular-tabs")
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col();
         let mut has_regular_tabs = false;
         let inline_closing = self
             .closing_tab
@@ -222,6 +228,7 @@ impl Anarc {
         // favorites, pinned, or folder sections.
         div()
             .id("regular-tabs-drop-zone")
+            .flex_none()
             .w_full()
             .flex()
             .flex_col()
@@ -284,6 +291,7 @@ impl Anarc {
         let context_tab = tab_id.clone();
         let row = div()
             .id(format!("tab-{id}"))
+            .flex_none()
             .relative()
             .w_full()
             .h(px(visual::TAB_ROW_HEIGHT))
@@ -566,6 +574,7 @@ fn render_split_member_row(
 
     let row = div()
         .id(format!("split-member-{member_id}"))
+        .flex_none()
         .w_full()
         .h(px(visual::TAB_ROW_HEIGHT))
         .cursor_pointer()

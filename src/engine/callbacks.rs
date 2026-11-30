@@ -652,7 +652,7 @@ cef::wrap_render_handler! {
     impl RenderHandler {
         fn screen_info(&self, _browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> i32 {
             let Some(info) = info else { return 0; };
-            let state = self.shared.lock().unwrap();
+            let state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             info.device_scale_factor = state.screen_scale;
             info.depth = 24;
             info.depth_per_component = 8;
@@ -675,7 +675,7 @@ cef::wrap_render_handler! {
             screen_x: Option<&mut i32>,
             screen_y: Option<&mut i32>,
         ) -> i32 {
-            let state = self.shared.lock().unwrap();
+            let state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             let scale = state.screen_scale.max(1.0);
             if let Some(x) = screen_x {
                 *x = state.screen_origin_x + (view_x as f32 / scale) as i32;
@@ -688,7 +688,7 @@ cef::wrap_render_handler! {
 
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             if let Some(rect) = rect {
-                let state = self.shared.lock().unwrap();
+                let state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                 rect.x = 0;
                 rect.y = 0;
                 rect.width = state.width.max(1);
@@ -751,7 +751,7 @@ cef::wrap_render_handler! {
                 let frame = image::Frame::new(img_buffer);
                 let render_image =
                     Arc::new(RenderImage::with_recycled_pixels(frame, recycle_frame_pixels));
-                let mut state = self.shared.lock().unwrap();
+                let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                 let should_calc_edge = state.edge_color.is_none()
                     || frame_size_changed
                     || state.last_edge_color_instant.is_none_or(|t| {
@@ -911,7 +911,7 @@ cef::wrap_display_handler! {
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             if let Some(title) = title {
                 let title = title.to_string();
-                let mut state = self.shared.lock().unwrap();
+                let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                 state.title = Some(title.clone());
                 let url = state.url.clone();
                 state.dirty = true;

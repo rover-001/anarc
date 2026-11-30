@@ -191,6 +191,7 @@ pub(crate) struct Anarc {
     pub(super) find_input: gpui_kit::Entity<InputState>,
     pub(super) command_input: gpui_kit::Entity<InputState>,
     pub(super) command_palette_scroll: gpui_kit::UniformListScrollHandle,
+    pub(super) sidebar_scroll: gpui_kit::ScrollHandle,
     pub(crate) browser_focus_handle: gpui_kit::FocusHandle,
     pub(super) _address_subscription: gpui_kit::Subscription,
     pub(super) _command_subscription: gpui_kit::Subscription,

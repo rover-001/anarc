@@ -185,12 +185,23 @@ impl Anarc {
                 theme,
                 cx,
             ))
-            .child(self.render_kept_section(theme, active_tab_id, tabs, stored_split_pair, cx))
+            .child(self.render_kept_section(theme, active_tab_id, tabs, stored_split_pair, cx));
+
+        let mut scroll_body = div()
+            .id("sidebar-scroll-area")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
             .child(self.render_folders_section(theme, active_tab_id, tabs, stored_split_pair, cx));
 
         if let Some(pair) = stored_split_pair {
-            sidebar_content = self.render_split_group_section(
-                sidebar_content,
+            scroll_body = self.render_split_group_section(
+                scroll_body,
                 theme,
                 active_tab_id,
                 tabs,
@@ -200,26 +211,16 @@ impl Anarc {
             );
         }
 
-        sidebar_content = sidebar_content.child(self.render_regular_tabs_section(
-            theme,
-            active_space_id,
-            active_tab_id,
-            tabs,
-            stored_split_pair,
-            in_space_transition,
-            cx,
-        ));
-
-        if let Some(el) = self.render_closing_tab_overlay(
-            theme,
-            active_space_id,
-            stored_split_pair,
-            sidebar_width_f32,
-        ) {
-            sidebar_content = sidebar_content.child(el);
-        }
-
-        sidebar_content
+        scroll_body = scroll_body
+            .child(self.render_regular_tabs_section(
+                theme,
+                active_space_id,
+                active_tab_id,
+                tabs,
+                stored_split_pair,
+                in_space_transition,
+                cx,
+            ))
             .child(controls::render_new_tab_action(theme, cx))
             .child(
                 // Empty sidebar canvas opens the same quick actions as a space menu.
@@ -231,8 +232,20 @@ impl Anarc {
                         gpui_kit::MouseButton::Right,
                         cx.listener(open_sidebar_context_menu),
                     ),
-            )
-            .child(self.render_sidebar_bottom_bar(theme, active_space_id, cx))
+            );
+
+        sidebar_content = sidebar_content.child(scroll_body);
+
+        if let Some(el) = self.render_closing_tab_overlay(
+            theme,
+            active_space_id,
+            stored_split_pair,
+            sidebar_width_f32,
+        ) {
+            sidebar_content = sidebar_content.child(el);
+        }
+
+        sidebar_content.child(self.render_sidebar_bottom_bar(theme, active_space_id, cx))
     }
 
     fn apply_sidebar_transition(

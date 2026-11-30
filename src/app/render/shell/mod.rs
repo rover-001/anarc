@@ -207,6 +207,7 @@ impl Anarc {
                 self.pending_plugin_review(),
                 self.plugin_action_error().map(str::to_owned),
                 self.expanded_plugins.clone(),
+                (window_width - sidebar_width_f32 - 2.0 * CONTENT_BEZEL_X).max(0.0),
                 cx,
             );
             let spring = if is_closing {

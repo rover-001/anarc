@@ -216,6 +216,30 @@ pub(crate) fn render_permission_review(
         .into_any_element()
 }
 
+/// Collapse the plugin grid from four columns to one as the available width
+/// shrinks, so plugin names never wrap one letter per line.
+fn grid_columns(grid_width: f32) -> u16 {
+    const GRID_GAP: f32 = 12.0;
+    const MIN_CARD_WIDTH: f32 = 210.0 * UI_SCALE;
+    ((grid_width + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP))
+        .floor()
+        .clamp(1.0, 4.0) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grid_columns;
+
+    #[test]
+    fn plugin_grid_shrinks_columns_on_narrow_windows() {
+        assert_eq!(grid_columns(0.0), 1);
+        assert_eq!(grid_columns(250.0), 1);
+        assert_eq!(grid_columns(400.0), 2);
+        assert_eq!(grid_columns(600.0), 3);
+        assert_eq!(grid_columns(900.0), 4);
+    }
+}
+
 /// Renders the approved Plugins settings layout using existing theme tokens.
 ///
 /// `on_toggle` receives the plugin id and requested enabled state. The host
@@ -233,6 +257,7 @@ pub(crate) fn render(
     on_open: PluginActionCallback,
     expanded: &HashSet<String>,
     on_toggle_details: DetailsCallback,
+    grid_width: f32,
 ) -> gpui_kit::AnyElement {
     // Stable, state-independent order: alphabetical by display name. Disabling a
     // plugin must never move its row.
@@ -244,7 +269,11 @@ pub(crate) fn render(
             .cmp(&b.descriptor.name.to_lowercase())
             .then_with(|| a.descriptor.id.cmp(&b.descriptor.id))
     });
-    let mut list = div().w_full().grid().grid_cols(4).gap_3();
+    let mut list = div()
+        .w_full()
+        .grid()
+        .grid_cols(grid_columns(grid_width))
+        .gap_3();
     for row in &sorted_rows {
         let detail = details
             .iter()

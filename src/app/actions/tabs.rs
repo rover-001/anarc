@@ -332,6 +332,7 @@ impl Anarc {
         space.tabs.push(tab);
         space.active = Some(id.clone());
         self.added_tab = Some((self.active_space.clone(), id, Instant::now()));
+        self.sidebar_scroll.scroll_to_bottom();
         self.emit_plugin_text("tab.created", self.active_tab_id().to_owned());
         self.save_state();
     }

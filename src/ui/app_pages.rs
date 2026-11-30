@@ -28,6 +28,7 @@ pub fn render(
     pending_plugin_review: Option<crate::ui::plugin_manager::PluginReview>,
     plugin_action_error: Option<String>,
     expanded_plugins: HashSet<String>,
+    settings_content_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
     let (title, icon) = match page {
@@ -49,6 +50,7 @@ pub fn render(
             pending_plugin_review,
             plugin_action_error,
             expanded_plugins,
+            settings_content_width,
             cx,
         ),
         AppPage::Downloads => downloads_content(downloads, theme),
@@ -145,13 +147,15 @@ fn settings_content(
     pending_plugin_review: Option<crate::ui::plugin_manager::PluginReview>,
     plugin_action_error: Option<String>,
     expanded_plugins: HashSet<String>,
+    settings_content_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
     let tabs = div()
-        .w_full()
+        .w(px(180.0 * UI_SCALE))
+        .flex_shrink_0()
         .flex()
-        .flex_wrap()
-        .gap_2()
+        .flex_col()
+        .gap_1()
         .child(settings_tab(
             "General",
             SettingsSection::General,
@@ -513,6 +517,7 @@ fn settings_content(
             pending_plugin_review,
             plugin_action_error,
             expanded_plugins,
+            (settings_content_width - 40.0 - 180.0 * UI_SCALE - 16.0).max(0.0),
             cx,
         ),
         SettingsSection::Privacy => privacy_content(theme, cx),
@@ -521,7 +526,6 @@ fn settings_content(
     div()
         .w_full()
         .max_w(px(900.0))
-        .mx_auto()
         .p_5()
         .flex()
         .flex_col()
@@ -532,19 +536,27 @@ fn settings_content(
                 .text_color(rgb(theme.muted))
                 .child("Browser preferences"),
         )
-        .child(tabs)
         .child(
             div()
-                .id(format!("settings-tab-content-{selected_section:?}"))
                 .w_full()
-                .child(content)
-                .with_spring(
-                    format!("settings-tab-spring-{selected_section:?}"),
-                    crate::ui::motion::content().enter(),
-                    |panel, progress| {
-                        let p = crate::ui::motion::clamp_percentage(progress);
-                        panel.pt(px(10.0 * UI_SCALE * (1.0 - p))).opacity(p)
-                    },
+                .flex()
+                .items_start()
+                .gap_4()
+                .child(tabs)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .id(format!("settings-tab-content-{selected_section:?}"))
+                        .child(content)
+                        .with_spring(
+                            format!("settings-tab-spring-{selected_section:?}"),
+                            crate::ui::motion::content().enter(),
+                            |panel, progress| {
+                                let p = crate::ui::motion::clamp_percentage(progress);
+                                panel.pt(px(10.0 * UI_SCALE * (1.0 - p))).opacity(p)
+                            },
+                        ),
                 ),
         )
         .into_any_element()
@@ -664,6 +676,7 @@ fn plugin_manager_content(
     pending_review: Option<crate::ui::plugin_manager::PluginReview>,
     feedback: Option<String>,
     expanded: HashSet<String>,
+    grid_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
     use std::rc::Rc;
@@ -803,6 +816,7 @@ fn plugin_manager_content(
         on_open_panel,
         &expanded,
         on_toggle_details,
+        grid_width,
     )
 }
 
@@ -947,29 +961,14 @@ fn settings_tab(
     div()
         .id(format!("settings-tab-{label}"))
         .debug_selector(|| format!("settings-tab-{label}"))
+        .w_full()
         .px_3()
-        .py_1p5()
-        .rounded_md()
-        .bg(if selected {
-            rgb(theme.accent)
-        } else {
-            crate::ui::visual::translucent_surface(theme.surface, 0x30)
-        })
+        .py_1()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(if selected { theme.base } else { theme.text }))
+        .text_color(rgb(if selected { theme.accent } else { theme.text }))
         .cursor_pointer()
         .active(|style| style.opacity(0.88))
-        .hover(move |style| {
-            if selected {
-                style
-            } else {
-                style.bg(crate::ui::visual::translucent_surface(
-                    theme.surface_hover,
-                    0x40,
-                ))
-            }
-        })
         .child(label)
         .on_click(on_click)
 }
