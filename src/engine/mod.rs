@@ -415,26 +415,101 @@ pub fn has_hardware_gpu() -> bool {
     true
 }
 
-/// True when a Linux DRM card reports NVIDIA's PCI vendor ID (`0x10de`).
-/// Non-NVIDIA Linux drivers (e.g. AMD RADV) hit `SharedImageBackingFactory`
-/// GPU process crashes under `--use-angle=vulkan`, so Vulkan ANGLE is only
-/// auto-enabled on NVIDIA unless opted in via Settings or `ANARC_USE_VULKAN=1`.
+#[derive(Default)]
+struct GpuEnvHints {
+    nv_prime_render_offload: Option<String>,
+    glx_vendor_library_name: Option<String>,
+    vk_icd_filenames: Option<String>,
+    vk_driver_files: Option<String>,
+    libva_driver_name: Option<String>,
+}
+
+impl GpuEnvHints {
+    fn from_env() -> Self {
+        let get = |key: &str| std::env::var(key).ok();
+        Self {
+            nv_prime_render_offload: get("__NV_PRIME_RENDER_OFFLOAD"),
+            glx_vendor_library_name: get("__GLX_VENDOR_LIBRARY_NAME"),
+            vk_icd_filenames: get("VK_ICD_FILENAMES"),
+            vk_driver_files: get("VK_DRIVER_FILES"),
+            libva_driver_name: get("LIBVA_DRIVER_NAME"),
+        }
+    }
+
+    fn nvidia_offload_active(&self) -> bool {
+        if self
+            .nv_prime_render_offload
+            .as_deref()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
+        {
+            return true;
+        }
+        for val in [
+            self.glx_vendor_library_name.as_deref(),
+            self.vk_icd_filenames.as_deref(),
+            self.vk_driver_files.as_deref(),
+            self.libva_driver_name.as_deref(),
+        ] {
+            if val.is_some_and(|v| v.to_ascii_lowercase().contains("nvidia")) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn should_auto_enable_nvidia_vulkan<'a>(
+    drm_vendors: impl IntoIterator<Item = &'a str>,
+    env: &GpuEnvHints,
+) -> bool {
+    let mut has_nvidia = false;
+    let mut has_non_nvidia = false;
+    for vendor in drm_vendors {
+        let trimmed = vendor.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case("0x10de") {
+            has_nvidia = true;
+        } else {
+            has_non_nvidia = true;
+        }
+    }
+    if !has_nvidia {
+        return false;
+    }
+    // On hybrid-GPU systems (e.g. AMD/Intel iGPU + inactive NVIDIA dGPU),
+    // do not auto-enable `--use-angle=vulkan` unless NVIDIA is explicitly
+    // selected via PRIME/GLX/Vulkan/VA-API offload environment variables.
+    !has_non_nvidia || env.nvidia_offload_active()
+}
+
+/// True when Vulkan ANGLE should be auto-enabled for an active NVIDIA GPU.
+/// On single-GPU NVIDIA Linux systems (`0x10de` only) this returns `true`.
+/// On hybrid-GPU systems where a non-NVIDIA DRM card is also present, it
+/// returns `true` only when NVIDIA offload/driver env vars are active;
+/// otherwise non-NVIDIA drivers (e.g. AMD RADV, Intel ANV) hit
+/// `SharedImageBackingFactory` GPU process crashes under `--use-angle=vulkan`.
 pub fn has_nvidia_gpu() -> bool {
     static NVIDIA_GPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *NVIDIA_GPU.get_or_init(|| {
         #[cfg(target_os = "linux")]
         {
             if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
-                return entries.filter_map(Result::ok).any(|entry| {
-                    let name = entry.file_name();
-                    let name_str = name.to_string_lossy();
-                    if !name_str.starts_with("card") || name_str.contains('-') {
-                        return false;
-                    }
-                    std::fs::read_to_string(entry.path().join("device/vendor"))
-                        .map(|vendor| vendor.trim().eq_ignore_ascii_case("0x10de"))
-                        .unwrap_or(false)
-                });
+                let vendors: Vec<String> = entries
+                    .filter_map(Result::ok)
+                    .filter(|entry| {
+                        let name = entry.file_name();
+                        let name_str = name.to_string_lossy();
+                        name_str.starts_with("card") && !name_str.contains('-')
+                    })
+                    .filter_map(|entry| std::fs::read_to_string(entry.path().join("device/vendor")).ok())
+                    .collect();
+                let env = GpuEnvHints::from_env();
+                return should_auto_enable_nvidia_vulkan(
+                    vendors.iter().map(String::as_str),
+                    &env,
+                );
             }
         }
         false
@@ -1347,7 +1422,7 @@ mod tests {
         assert!(!vulkan_angle_requested(None, Some(OsStr::new("0")), false, false));
         assert!(vulkan_angle_requested(None, Some(OsStr::new("1")), false, false));
         assert!(vulkan_angle_requested(None, None, true, false));
-        // NVIDIA auto-enables unless ANARC_NO_VULKAN is set.
+        // Active NVIDIA auto-enables unless ANARC_NO_VULKAN is set.
         assert!(vulkan_angle_requested(None, None, false, true));
         assert!(!vulkan_angle_requested(Some(OsStr::new("1")), None, true, true));
         assert!(!vulkan_angle_requested(
@@ -1355,6 +1430,49 @@ mod tests {
             Some(OsStr::new("1")),
             true,
             true
+        ));
+    }
+
+    #[test]
+    fn hybrid_gpu_vulkan_auto_enable_respects_active_gpu() {
+        let default_env = GpuEnvHints::default();
+        // Single NVIDIA GPU (0x10de only) -> auto-enabled.
+        assert!(should_auto_enable_nvidia_vulkan(["0x10de"], &default_env));
+        // Non-NVIDIA only -> not auto-enabled.
+        assert!(!should_auto_enable_nvidia_vulkan(["0x1002"], &default_env));
+
+        // Hybrid AMD + NVIDIA with Mesa/radeonsi active -> not auto-enabled.
+        let mesa_env = GpuEnvHints {
+            glx_vendor_library_name: Some("mesa".to_string()),
+            libva_driver_name: Some("radeonsi".to_string()),
+            ..Default::default()
+        };
+        assert!(!should_auto_enable_nvidia_vulkan(
+            ["0x10de", "0x1002"],
+            &mesa_env
+        ));
+        assert!(!should_auto_enable_nvidia_vulkan(
+            ["0x10de", "0x8086"],
+            &default_env
+        ));
+
+        // Hybrid GPU with explicit NVIDIA offload/vendor env -> auto-enabled.
+        let prime_env = GpuEnvHints {
+            nv_prime_render_offload: Some("1".to_string()),
+            ..Default::default()
+        };
+        assert!(should_auto_enable_nvidia_vulkan(
+            ["0x10de", "0x1002"],
+            &prime_env
+        ));
+
+        let glx_nvidia_env = GpuEnvHints {
+            glx_vendor_library_name: Some("nvidia".to_string()),
+            ..Default::default()
+        };
+        assert!(should_auto_enable_nvidia_vulkan(
+            ["0x10de", "0x1002"],
+            &glx_nvidia_env
         ));
     }
 

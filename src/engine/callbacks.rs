@@ -1768,6 +1768,155 @@ fn run_kdialog(
     cmd.output()
 }
 
+#[cfg(target_os = "linux")]
+enum PortalPickerOutcome {
+    Selected(Vec<String>),
+    Cancelled,
+    Unavailable(String),
+}
+
+#[cfg(target_os = "linux")]
+fn portal_response_paths(uris: &[ashpd::Uri]) -> Vec<String> {
+    uris.iter()
+        .filter_map(|uri| url::Url::parse(uri.as_str()).ok())
+        .filter_map(|parsed| parsed.to_file_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn run_portal_file_picker(
+    mode: FileDialogMode,
+    title: Option<&str>,
+    default_path: Option<&str>,
+    filters: &[String],
+    extensions: &[String],
+) -> PortalPickerOutcome {
+    use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest, SaveFileRequest};
+
+    let dialog_title = title.unwrap_or(if mode == FileDialogMode::SAVE {
+        "Save File"
+    } else if mode == FileDialogMode::OPEN_FOLDER {
+        "Select Folder"
+    } else if mode == FileDialogMode::OPEN_MULTIPLE {
+        "Select Files"
+    } else {
+        "Select File"
+    });
+
+    let patterns = collect_filter_patterns(filters, extensions);
+    let build_filters = || {
+        if patterns.is_empty() {
+            Vec::new()
+        } else {
+            let mut supported = FileFilter::new("Supported files");
+            for pattern in &patterns {
+                supported = supported.glob(pattern);
+            }
+            let all_files = FileFilter::new("All files").glob("*");
+            vec![supported, all_files]
+        }
+    };
+
+    futures_lite::future::block_on(async move {
+        if mode == FileDialogMode::SAVE {
+            let mut request = SaveFileRequest::default()
+                .modal(true)
+                .title(dialog_title);
+            if let Some(path) = default_path.filter(|p| !p.is_empty()) {
+                let p = std::path::Path::new(path);
+                if p.is_dir() {
+                    if let Ok(updated) = request.current_folder(p) {
+                        request = updated;
+                    } else {
+                        return PortalPickerOutcome::Unavailable(
+                            "invalid default folder path".to_string(),
+                        );
+                    }
+                } else {
+                    if let Some(parent) = p.parent().filter(|parent| !parent.as_os_str().is_empty())
+                        && let Ok(updated) = request.current_folder(parent)
+                    {
+                        request = updated;
+                    } else {
+                        request = SaveFileRequest::default()
+                            .modal(true)
+                            .title(dialog_title);
+                    }
+                    if let Some(name) = p.file_name().and_then(|n| n.to_str()).filter(|n| !n.is_empty()) {
+                        request = request.current_name(name);
+                    }
+                }
+            }
+            let portal_filters = build_filters();
+            if !portal_filters.is_empty() {
+                request = request.filters(portal_filters);
+            }
+            match request.send().await {
+                Ok(handle) => match handle.response() {
+                    Ok(response) => {
+                        let paths = portal_response_paths(response.uris());
+                        if paths.is_empty() {
+                            PortalPickerOutcome::Cancelled
+                        } else {
+                            PortalPickerOutcome::Selected(paths)
+                        }
+                    }
+                    Err(ashpd::Error::Response(_)) => PortalPickerOutcome::Cancelled,
+                    Err(err) => PortalPickerOutcome::Unavailable(err.to_string()),
+                },
+                Err(err) => PortalPickerOutcome::Unavailable(err.to_string()),
+            }
+        } else {
+            let mut request = OpenFileRequest::default()
+                .modal(true)
+                .title(dialog_title)
+                .multiple(mode == FileDialogMode::OPEN_MULTIPLE)
+                .directory(mode == FileDialogMode::OPEN_FOLDER);
+            if let Some(path) = default_path.filter(|p| !p.is_empty()) {
+                let p = std::path::Path::new(path);
+                let folder = if p.is_dir() {
+                    Some(p)
+                } else {
+                    p.parent().filter(|parent| !parent.as_os_str().is_empty())
+                };
+                if let Some(dir) = folder
+                    && let Ok(updated) = request.current_folder(dir)
+                {
+                    request = updated;
+                } else {
+                    request = OpenFileRequest::default()
+                        .modal(true)
+                        .title(dialog_title)
+                        .multiple(mode == FileDialogMode::OPEN_MULTIPLE)
+                        .directory(mode == FileDialogMode::OPEN_FOLDER);
+                }
+            }
+            if mode != FileDialogMode::OPEN_FOLDER {
+                let portal_filters = build_filters();
+                if !portal_filters.is_empty() {
+                    request = request.filters(portal_filters);
+                }
+            }
+            match request.send().await {
+                Ok(handle) => match handle.response() {
+                    Ok(response) => {
+                        let paths = portal_response_paths(response.uris());
+                        if paths.is_empty() {
+                            PortalPickerOutcome::Cancelled
+                        } else {
+                            PortalPickerOutcome::Selected(paths)
+                        }
+                    }
+                    Err(ashpd::Error::Response(_)) => PortalPickerOutcome::Cancelled,
+                    Err(err) => PortalPickerOutcome::Unavailable(err.to_string()),
+                },
+                Err(err) => PortalPickerOutcome::Unavailable(err.to_string()),
+            }
+        }
+    })
+}
+
 pub(crate) fn run_file_picker(
     mode: FileDialogMode,
     title: Option<&str>,
@@ -1780,6 +1929,17 @@ pub(crate) fn run_file_picker(
         if let Some(paths) = run_windows_file_picker(mode, title, default_path, filters, extensions)
         {
             return Some(paths);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    match run_portal_file_picker(mode, title, default_path, filters, extensions) {
+        PortalPickerOutcome::Selected(paths) => return Some(paths),
+        PortalPickerOutcome::Cancelled => return None,
+        PortalPickerOutcome::Unavailable(err) => {
+            eprintln!(
+                "anarc: xdg-desktop-portal file picker unavailable ({err}), falling back to CLI picker"
+            );
         }
     }
 

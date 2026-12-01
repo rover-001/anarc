@@ -751,11 +751,32 @@ fn plugin_manager_content(
         Rc::new(move |source, _, _, app| {
             let entity = install_entity.clone();
             app.update_entity(&entity, move |_this, cx| {
+                let portal_rx = cx.prompt_for_paths(gpui_kit::gpui::PathPromptOptions {
+                    files: matches!(source, crate::ui::plugin_manager::InstallSource::Package),
+                    directories: matches!(source, crate::ui::plugin_manager::InstallSource::Folder),
+                    multiple: false,
+                    prompt: Some(
+                        match source {
+                            crate::ui::plugin_manager::InstallSource::Folder => {
+                                "Select plugin folder"
+                            }
+                            crate::ui::plugin_manager::InstallSource::Package => {
+                                "Select plugin package"
+                            }
+                        }
+                        .into(),
+                    ),
+                });
                 cx.spawn(async move |this, cx| {
-                    let picked = cx
-                        .background_executor()
-                        .spawn(async move { pick_plugin_path(source) })
-                        .await;
+                    let picked = match portal_rx.await {
+                        Ok(Ok(Some(paths))) => Ok(paths.into_iter().next()),
+                        Ok(Ok(None)) => Ok(None),
+                        Ok(Err(_)) | Err(_) => {
+                            cx.background_executor()
+                                .spawn(async move { pick_plugin_path(source) })
+                                .await
+                        }
+                    };
                     let _ = this.update(cx, |this, cx| {
                         match picked {
                             Ok(Some(path)) => {
