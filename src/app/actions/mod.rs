@@ -317,6 +317,7 @@ impl Anarc {
             fourth_web_viewport,
             peek_web_viewport,
             peek: None,
+            stashed_peeks: std::collections::HashMap::new(),
             peek_serial: 0,
             peek_focused: false,
             focused_pane: 0,
@@ -735,7 +736,14 @@ impl Anarc {
     }
     /// Enforces the hard cap on simultaneously live CEF browsers before creating a new one.
     pub(crate) fn evict_excess_browsers(&mut self, keep: &[&str], max_live: usize) {
-        let evicted = self.engine.discard_excess(keep, max_live);
+        let mut protected: Vec<String> = keep.iter().map(|id| (*id).to_owned()).collect();
+        for peek in self.stashed_peeks.values() {
+            if !protected.iter().any(|id| id == &peek.id) {
+                protected.push(peek.id.clone());
+            }
+        }
+        let protected_refs: Vec<&str> = protected.iter().map(String::as_str).collect();
+        let evicted = self.engine.discard_excess(&protected_refs, max_live);
         for _ in &evicted {
             crate::agent::telemetry::telemetry()
                 .counters

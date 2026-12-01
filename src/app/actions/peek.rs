@@ -103,6 +103,80 @@ impl Anarc {
         self.peek_focused = false;
     }
 
+    /// Stashes the active peek overlay under the current `(space_id, tab_id)` so
+    /// switching tabs or spaces hides it without destroying its CEF browser
+    /// (preserving OAuth / "Continue with Google" popups across tab switches).
+    pub(in crate::app) fn stash_peek(&mut self) {
+        let Some(peek) = self.peek.take() else {
+            return;
+        };
+        self.peek_focused = false;
+        self.engine.set_focus(&peek.id, false);
+        let tab_id = self.active_tab_id().to_owned();
+        if tab_id.is_empty() {
+            self.engine.close_browser(&peek.id);
+            self.emit_plugin_text("peek.closed", peek.id);
+            return;
+        }
+        if let Some(replaced) = self
+            .stashed_peeks
+            .insert((peek.space_id.clone(), tab_id), peek)
+        {
+            self.engine.close_browser(&replaced.id);
+            self.emit_plugin_text("peek.closed", replaced.id);
+        }
+    }
+
+    /// Restores any peek overlay previously stashed for the now-active tab.
+    pub(in crate::app) fn restore_peek_for_active_tab(&mut self) {
+        let key = (self.active_space.clone(), self.active_tab_id().to_owned());
+        if let Some(peek) = self.stashed_peeks.remove(&key) {
+            self.peek = Some(peek);
+            self.peek_focused = false;
+        }
+    }
+
+    pub(in crate::app) fn close_stashed_peek_for_tab(&mut self, space_id: &str, tab_id: &str) {
+        if let Some(peek) = self
+            .stashed_peeks
+            .remove(&(space_id.to_owned(), tab_id.to_owned()))
+        {
+            self.engine.close_browser(&peek.id);
+            self.emit_plugin_text("peek.closed", peek.id);
+        }
+    }
+
+    pub(in crate::app) fn close_stashed_peek_from_page(&mut self, browser_id: &str) -> bool {
+        let Some(key) = self
+            .stashed_peeks
+            .iter()
+            .find(|(_, peek)| peek.id == browser_id)
+            .map(|(key, _)| key.clone())
+        else {
+            return false;
+        };
+        if let Some(peek) = self.stashed_peeks.remove(&key) {
+            self.engine.forget_closed_browser(&peek.id);
+            self.emit_plugin_text("peek.closed", peek.id);
+        }
+        true
+    }
+
+    pub(in crate::app) fn close_stashed_peeks_for_space(&mut self, space_id: &str) {
+        let keys: Vec<(String, String)> = self
+            .stashed_peeks
+            .keys()
+            .filter(|(space, _)| space == space_id)
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(peek) = self.stashed_peeks.remove(&key) {
+                self.engine.close_browser(&peek.id);
+                self.emit_plugin_text("peek.closed", peek.id);
+            }
+        }
+    }
+
     /// Dismisses the preview after the page itself closed its window (OAuth
     /// flows finish with `window.close()`). CEF is already tearing the browser
     /// down, so the engine only drops its bookkeeping.

@@ -217,7 +217,7 @@ impl Engine {
             }
         }
     }
-    pub fn close_browser(&mut self, tab_id: &str) {
+    fn record_expected_close(&self, tab_id: &str) {
         // Record the expected CEF echo before asking CEF to close: `do_close`
         // runs on another thread and may enqueue the request immediately.
         if let Ok(mut events) = self.events.lock() {
@@ -226,6 +226,9 @@ impl Engine {
                 .entry(tab_id.to_owned())
                 .or_insert(0) += 1;
         }
+    }
+    pub fn close_browser(&mut self, tab_id: &str) {
+        self.record_expected_close(tab_id);
         self.close_browser_entry(tab_id);
         self.lifecycle.closed(tab_id);
         self.resize_state.remove(tab_id);
@@ -278,6 +281,7 @@ impl Engine {
             .lifecycle
             .discard_expired_many(Instant::now(), &self.visible);
         for tab_id in &expired {
+            self.record_expected_close(tab_id);
             self.close_browser_entry(tab_id);
         }
         let excess = self.discard_excess(&[], crate::lifecycle::MAX_LIVE_BROWSERS);
@@ -294,6 +298,7 @@ impl Engine {
         }
         let evicted = self.lifecycle.discard_excess_many(&protected, max_live);
         for tab_id in &evicted {
+            self.record_expected_close(tab_id);
             self.close_browser_entry(tab_id);
         }
         evicted

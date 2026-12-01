@@ -23,9 +23,19 @@ impl Anarc {
             (current + 1) % space.tabs.len()
         };
         let active_id = space.tabs[next].id.clone();
-        space.active = Some(active_id.clone());
+        let changed = space.active.as_deref() != Some(active_id.as_str());
         let _ = space;
-        self.close_peek();
+        if changed {
+            self.stash_peek();
+            if let Some(space) = self
+                .spaces
+                .iter_mut()
+                .find(|space| space.id == self.active_space)
+            {
+                space.active = Some(active_id.clone());
+            }
+            self.restore_peek_for_active_tab();
+        }
         self.close_app_page();
         self.plugins_menu_open = false;
         self.emit_plugin_text("tab.activated", active_id);
@@ -34,7 +44,7 @@ impl Anarc {
     pub(crate) fn activate_tab_number(&mut self, number: usize) {
         let Some(space) = self
             .spaces
-            .iter_mut()
+            .iter()
             .find(|space| space.id == self.active_space)
         else {
             return;
@@ -46,9 +56,18 @@ impl Anarc {
         };
         if let Some(tab) = index.and_then(|index| space.tabs.get(index)) {
             let active_id = tab.id.clone();
-            space.active = Some(active_id.clone());
-            let _ = space;
-            self.close_peek();
+            let changed = space.active.as_deref() != Some(active_id.as_str());
+            if changed {
+                self.stash_peek();
+                if let Some(space) = self
+                    .spaces
+                    .iter_mut()
+                    .find(|space| space.id == self.active_space)
+                {
+                    space.active = Some(active_id.clone());
+                }
+                self.restore_peek_for_active_tab();
+            }
             self.close_app_page();
             self.plugins_menu_open = false;
             self.emit_plugin_text("tab.activated", active_id);

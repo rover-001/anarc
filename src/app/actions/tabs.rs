@@ -49,7 +49,10 @@ impl Anarc {
     }
 
     pub(crate) fn activate_tab_in_active_space(&mut self, tab_id: &str) {
-        self.close_peek();
+        let was_already_active = self.active_space().active.as_deref() == Some(tab_id);
+        if !was_already_active {
+            self.stash_peek();
+        }
         self.close_app_page();
         self.plugins_menu_open = false;
         self.tab_context_menu = None;
@@ -83,6 +86,7 @@ impl Anarc {
             if !was_already_active {
                 space.active = Some(tab_id.to_owned());
                 let _ = space;
+                self.restore_peek_for_active_tab();
                 self.emit_plugin_text("tab.activated", tab_id.to_owned());
             }
         }
@@ -342,7 +346,7 @@ impl Anarc {
     }
     pub(crate) fn add_tab(&mut self) {
         crate::agent::telemetry::telemetry().counters.note_tab_opened();
-        self.close_peek();
+        self.stash_peek();
         self.close_app_page();
         self.plugins_menu_open = false;
         self.tab_context_menu = None;
@@ -471,7 +475,7 @@ impl Anarc {
         if !is_empty_tab || !spawned_fallback_tab {
             self.closing_tab_serial = self.closing_tab_serial.wrapping_add(1);
             self.closing_tab = Some((
-                closing_space_id,
+                closing_space_id.clone(),
                 closing_snapshot,
                 index,
                 Instant::now(),
@@ -480,6 +484,10 @@ impl Anarc {
         } else {
             self.closing_tab = None;
         }
+        if is_active_space && was_active {
+            self.close_peek();
+        }
+        self.close_stashed_peek_for_tab(&closing_space_id, &closed_tab_id);
         self.emit_plugin_text("tab.closed", closed_tab_id);
         if let Some(act) = activated_new_tab {
             self.activate_tab_in_active_space(&act);
@@ -516,7 +524,8 @@ impl Anarc {
             return;
         }
 
-        let is_active_space = space.id == self.active_space;
+        let space_id = space.id.clone();
+        let is_active_space = space_id == self.active_space;
         let was_active = space.active.as_deref() == Some(tab_id);
         let split_fallback = split_after_close(
             &space.split,
@@ -604,6 +613,11 @@ impl Anarc {
                 Some(id)
             });
         }
+        if is_active_space && was_active {
+            self.close_peek();
+            self.restore_peek_for_active_tab();
+        }
+        self.close_stashed_peek_for_tab(&space_id, tab_id);
         self.save_state();
     }
     pub(crate) fn split_tabs(&mut self, first: &str, second: &str) -> bool {

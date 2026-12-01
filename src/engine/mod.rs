@@ -1412,6 +1412,24 @@ mod tests {
     }
 
     #[test]
+    fn discard_excess_close_echo_is_consumed_so_tabs_do_not_close() {
+        let mut engine = Engine::new();
+        let now = std::time::Instant::now();
+        engine.lifecycle.activated("tab-1", now);
+        engine.lifecycle.activated("tab-2", now + std::time::Duration::from_secs(1));
+        engine.lifecycle.activated("tab-3", now + std::time::Duration::from_secs(2));
+        let evicted = engine.discard_excess(&["tab-3"], 1);
+        assert_eq!(evicted.len(), 2);
+        {
+            let mut events = engine.events.lock().unwrap();
+            for tab_id in &evicted {
+                events.close_requests.push(tab_id.clone());
+            }
+        }
+        assert!(engine.take_close_requests().is_empty());
+    }
+
+    #[test]
     fn mouse_button_flags_match_cef_event_flags() {
         assert_eq!(cef_button_flag(gpui_kit::MouseButton::Left), 1 << 4);
         assert_eq!(cef_button_flag(gpui_kit::MouseButton::Middle), 1 << 5);

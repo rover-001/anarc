@@ -255,6 +255,7 @@ impl Render for Anarc {
                             for tab_id in &close_requests {
                                 if this.peek.as_ref().is_some_and(|peek| peek.id == *tab_id) {
                                     this.close_peek_from_page();
+                                } else if this.close_stashed_peek_from_page(tab_id) {
                                 } else {
                                     // CEF can request a window close when Ctrl+W is
                                     // handled by the web view. Keep pinned/favorite

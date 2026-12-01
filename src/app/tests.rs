@@ -115,6 +115,7 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
             cx.new(|_| WebViewport::new(root_entity, focus_handle))
         },
         peek: None,
+        stashed_peeks: std::collections::HashMap::new(),
         peek_serial: 0,
         peek_focused: false,
         focused_pane: 0,
@@ -2278,6 +2279,65 @@ fn page_closing_its_popup_window_only_dismisses_the_peek(cx: &mut gpui::TestAppC
         assert!(app.peek.is_none());
         assert_eq!(app.active_space().tabs.len(), tabs_before);
         assert_eq!(app.active_tab_id(), "tab-1");
+    });
+}
+
+#[gpui::test]
+fn popup_survives_switching_away_and_back_to_tab(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    view.update(cx, |app, _| {
+        assert_eq!(app.active_tab_id(), "tab-1");
+        app.show_popup_window(
+            "personal",
+            "https://accounts.google.com/o/oauth2/auth".to_string(),
+            "personal-popup-9".to_string(),
+        );
+        assert!(app.peek.is_some());
+
+        app.activate_tab_in_active_space("tab-2");
+        assert_eq!(app.active_tab_id(), "tab-2");
+        assert!(app.peek.is_none(), "popup should not cover other tabs");
+
+        app.activate_tab_in_active_space("tab-1");
+        assert_eq!(app.active_tab_id(), "tab-1");
+        let restored = app.peek.as_ref().expect("popup should restore on return");
+        assert_eq!(restored.id, "personal-popup-9");
+        assert_eq!(restored.url, "https://accounts.google.com/o/oauth2/auth");
+    });
+}
+
+#[gpui::test]
+fn closing_tab_with_stashed_popup_closes_its_stashed_peek(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    view.update(cx, |app, _| {
+        app.show_popup_window(
+            "personal",
+            "https://accounts.google.com/signin".to_string(),
+            "personal-popup-10".to_string(),
+        );
+        app.activate_tab_in_active_space("tab-2");
+        assert!(!app.stashed_peeks.is_empty());
+
+        assert!(app.close_tab_by_id("tab-1"));
+        assert!(app.stashed_peeks.is_empty());
     });
 }
 

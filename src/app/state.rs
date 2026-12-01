@@ -217,6 +217,7 @@ pub(crate) struct Anarc {
     pub(super) fourth_web_viewport: gpui_kit::Entity<WebViewport>,
     pub(super) peek_web_viewport: gpui_kit::Entity<WebViewport>,
     pub(super) peek: Option<PeekState>,
+    pub(super) stashed_peeks: std::collections::HashMap<(String, String), PeekState>,
     pub(super) peek_serial: u64,
     pub(crate) peek_focused: bool,
     pub(crate) focused_pane: usize,
