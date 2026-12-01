@@ -830,7 +830,7 @@ impl Anarc {
             self.active_space_mut().active = Some(pair.first);
         }
     }
-    pub(in crate::app) fn current_split_pair(&self) -> Option<SplitPair> {
+    pub(crate) fn current_split_pair(&self) -> Option<SplitPair> {
         let pair = self.stored_split_pair()?;
         pair.panes().contains(&self.active_tab_id()).then_some(pair)
     }

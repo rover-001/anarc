@@ -470,7 +470,9 @@ impl Render for WebViewport {
                             if peek_mode {
                                 this.focus_peek_browser(window, cx);
                             } else {
-                                this.set_focused_pane(pane_index);
+                                if this.current_split_pair().is_some() {
+                                    this.set_focused_pane(pane_index);
+                                }
                                 this.focus_browser(window, cx);
                             }
                             this.engine.send_mouse_click(
@@ -532,7 +534,9 @@ impl Render for WebViewport {
                             if peek_mode {
                                 this.focus_peek_browser(window, cx);
                             } else {
-                                this.set_focused_pane(pane_index);
+                                if this.current_split_pair().is_some() {
+                                    this.set_focused_pane(pane_index);
+                                }
                                 this.focus_browser(window, cx);
                             }
                             this.engine.send_mouse_click(
@@ -599,7 +603,9 @@ impl Render for WebViewport {
                             if peek_mode {
                                 this.focus_peek_browser(window, cx);
                             } else {
-                                this.set_focused_pane(pane_index);
+                                if this.current_split_pair().is_some() {
+                                    this.set_focused_pane(pane_index);
+                                }
                                 this.focus_browser(window, cx);
                             }
                             this.engine.send_mouse_click(
