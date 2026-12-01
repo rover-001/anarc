@@ -109,10 +109,14 @@ Directly set text value of input, textarea, or contenteditable/rich-text element
 
 ### 9. `wait_for`
 Event-driven condition waiting that eliminates manual polling loops and saves tokens.
-- **Args**: `condition` (`text_appears` | `text_disappears` | `selector_appears` | `selector_disappears` | `stable`), `target` (text or CSS selector), `timeout_ms` (optional, default: 30000, up to 300000), `tab_id` (optional).
-- **Use when**: Waiting for AI generation to finish (e.g. `condition="text_disappears", target="Stop"`), waiting for form submission results, or waiting for modals to appear/disappear.
+- **Args**: `condition` (`text_appears` | `text_disappears` | `selector_appears` | `selector_disappears` | `stable` | `download_complete`), `target` (text, CSS selector, or filename/URL substring for `download_complete`), `timeout_ms` (optional, default: 30000, up to 300000), `tab_id` (optional).
+- **Use when**: Waiting for AI generation to finish (e.g. `condition="text_disappears", target="Stop"`), waiting for form submission results, waiting for modals to appear/disappear, or waiting for a browser download to finish on disk.
 
-### 10. `update`
+### 10. `downloads`
+List and verify browser downloads (status, byte progress, file path, and disk verification).
+- **Args**: `limit` (integer, default 10), `wait_ms` (optional integer ms to wait for active downloads to complete), `query` (optional filename/URL substring filter).
+
+### 11. `update`
 Self-update Anarc from the latest signed GitHub release without cloning or re-running `install.sh`.
 - **Args**: `check` (boolean, report only; status `update-available` is not an error), `force` (boolean, replace a dev build or update while the browser is running).
 - **Behavior**: Verifies the release SHA-256, installs only when Anarc is closed, and falls back to `anarc-update --rollback` if needed. Works with the browser offline (returns an error status).

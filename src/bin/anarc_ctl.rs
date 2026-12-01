@@ -56,6 +56,7 @@ fn print_usage() {
            find <query>                 Find elements matching query (<= 5 refs)\n\
            tabs                         List open tabs and spaces\n\
            tab <action> [target]        Tab control: pin/unpin (fav/unfav aliases), close, new, select\n\
+           downloads [limit]            List recent downloads with progress, disk path, and verification\n\
            doctor                       Diagnose agent control failures\n\
            version                      Show build version/time and source drift warning\n\
            update [check|force|--json]  Check/install signed Anarc releases (no re-clone)\n\
@@ -85,33 +86,93 @@ fn print_usage() {
     );
 }
 
+/// Resolve the `anarc` binary on Unix from env, sibling of `anarc-ctl`, `$HOME/.local/bin`, or `PATH`.
+#[cfg(unix)]
+fn resolve_unix_launcher() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("ANARC_LAUNCHER") {
+        let path = PathBuf::from(explicit);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join("anarc");
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let local_bin = PathBuf::from(home).join(".local/bin/anarc");
+        if local_bin.is_file() {
+            return Some(local_bin);
+        }
+    }
+    if let Some(path_env) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_env) {
+            let candidate = dir.join("anarc");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 /// Launch Anarc without inheriting harness stdio. Spawn output is captured so
 /// raw unit errors (for example "Unit anarc.socket not found") never leak to agents.
 #[cfg(unix)]
-fn launch_anarc() -> bool {
+fn launch_anarc(target: &SocketTarget) -> bool {
+    use std::os::unix::process::CommandExt;
+
     let run = |program: &str, args: &[&str]| {
         std::process::Command::new(program)
             .args(args)
+            .stdin(std::process::Stdio::null())
             .output()
             .is_ok_and(|output| output.status.success())
     };
-    // Socket activation is preferred: the browser starts on first connection.
-    let socket_ready = run("systemctl", &["--user", "start", "anarc.socket"]);
-    if run("systemctl", &["--user", "start", "anarc.service"]) {
-        return true;
-    }
-    let launcher = std::env::var_os("ANARC_LAUNCHER")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/home/rover/.local/bin/anarc"));
-    if !launcher.exists() {
+    let use_default_unit = target.explicit.is_none() && target.instance.is_none();
+    let socket_ready = if use_default_unit {
+        let sock_ok = run("systemctl", &["--user", "start", "anarc.socket"]);
+        if run("systemctl", &["--user", "start", "anarc.service"]) {
+            return true;
+        }
+        sock_ok
+    } else {
+        false
+    };
+    let Some(launcher_path) = resolve_unix_launcher() else {
         return socket_ready;
+    };
+    let launcher = launcher_path.to_string_lossy().to_string();
+    if use_default_unit {
+        let unit = format!("anarc-ctl-{}", std::process::id());
+        if run("systemd-run", &["--user", "--unit", &unit, &launcher]) {
+            return true;
+        }
+        if run("omarchy-launch-or-focus", &["anarc", &launcher]) {
+            return true;
+        }
     }
-    let launcher = launcher.to_string_lossy().to_string();
-    let unit = format!("anarc-ctl-{}", std::process::id());
-    if run("systemd-run", &["--user", "--unit", &unit, &launcher]) {
-        return true;
+    // Detached direct spawn fallback for headless, non-systemd, or custom-instance sessions.
+    let mut command = std::process::Command::new(&launcher_path);
+    if let Some(dir) = launcher_path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+    {
+        command.current_dir(dir);
     }
-    run("omarchy-launch-or-focus", &["anarc", &launcher]) || socket_ready
+    if let Some(instance) = target.instance {
+        command.env("ANARC_INSTANCE_SLOT", instance.to_string());
+    }
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0);
+    command.spawn().is_ok() || socket_ready
 }
 
 #[cfg(windows)]
@@ -159,7 +220,7 @@ fn launch_anarc_interactive_task(launcher: &std::path::Path) -> bool {
 }
 
 #[cfg(windows)]
-fn launch_anarc() -> bool {
+fn launch_anarc(_target: &SocketTarget) -> bool {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(explicit) = std::env::var_os("ANARC_LAUNCHER") {
         candidates.push(PathBuf::from(explicit));
@@ -260,9 +321,9 @@ fn connect_socket(
         if kind == ErrorKind::ConnectionRefused
             && lock_owner(&path, false).is_ok_and(|owner| remove_dead_socket(&path, &owner))
         {
-            if target.explicit.is_none() && !launched && launch_anarc() {
+            if target.explicit.is_none() && !launched && launch_anarc(target) {
                 launched = true;
-                tries = tries.max(48);
+                tries = tries.max(60);
                 std::thread::sleep(Duration::from_millis(600));
                 continue;
             }
@@ -276,9 +337,9 @@ fn connect_socket(
             && !launched
             && attempt == 1
         {
-            if launch_anarc() {
+            if launch_anarc(target) {
                 launched = true;
-                tries = tries.max(48);
+                tries = tries.max(60);
             }
             std::thread::sleep(Duration::from_millis(600));
             continue;
@@ -326,15 +387,21 @@ fn connect_socket(
     Err("connection failed. use: anarc-ctl doctor".into())
 }
 
-fn send_socket_request(
+enum SocketSendError {
+    Retryable(String),
+    Fatal(String),
+}
+
+fn send_socket_request_once(
     target: &SocketTarget,
     request_val: &serde_json::Value,
     mcp: bool,
-) -> Result<String, String> {
+    doctor: bool,
+) -> Result<String, SocketSendError> {
     use std::io::ErrorKind;
 
-    let doctor = request_val.get("cmd").and_then(|cmd| cmd.as_str()) == Some("doctor");
-    let (mut stream, socket_path, token) = connect_socket(target, mcp, doctor)?;
+    let (mut stream, socket_path, token) =
+        connect_socket(target, mcp, doctor).map_err(SocketSendError::Fatal)?;
     let timeout = if let Some(ms) = request_val.get("timeout_ms").and_then(|v| v.as_u64()) {
         Some(Duration::from_millis(ms.saturating_add(15_000)))
     } else if mcp {
@@ -345,9 +412,11 @@ fn send_socket_request(
     stream
         .set_read_timeout(timeout)
         .and_then(|()| stream.set_write_timeout(timeout))
-        .map_err(|_| "socket timeout configuration failed. use: anarc-ctl doctor")?;
-    let req_str =
-        serde_json::to_string(request_val).map_err(|_| "invalid request. use: anarc-ctl doctor")?;
+        .map_err(|_| {
+            SocketSendError::Fatal("socket timeout configuration failed. use: anarc-ctl doctor".into())
+        })?;
+    let req_str = serde_json::to_string(request_val)
+        .map_err(|_| SocketSendError::Fatal("invalid request. use: anarc-ctl doctor".into()))?;
     let write_result = match token {
         Some(token) => writeln!(stream, "{token}").and_then(|()| writeln!(stream, "{req_str}")),
         None => writeln!(stream, "{req_str}"),
@@ -355,27 +424,25 @@ fn send_socket_request(
 
     let mut reader = BufReader::new(stream);
     let mut resp_line = String::new();
-    let bytes = reader
-        .read_line(&mut resp_line)
-        .map_err(|error| match error.kind() {
-            ErrorKind::TimedOut | ErrorKind::WouldBlock => {
-                "connection timed out waiting for Anarc. use: anarc-ctl doctor"
-            }
-            _ => "reply failed. use: anarc-ctl doctor",
-        })?;
+    let bytes = reader.read_line(&mut resp_line).map_err(|error| match error.kind() {
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => SocketSendError::Fatal(
+            "connection timed out waiting for Anarc. use: anarc-ctl doctor".into(),
+        ),
+        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => {
+            SocketSendError::Retryable("connection closed before reply. use: anarc-ctl doctor".into())
+        }
+        _ => SocketSendError::Fatal("reply failed. use: anarc-ctl doctor".into()),
+    })?;
     if bytes == 0 {
         return Err(if write_result.is_err() {
-            "request failed. use: anarc-ctl doctor"
+            SocketSendError::Retryable("request failed. use: anarc-ctl doctor".into())
         } else {
-            "connection closed before reply. use: anarc-ctl doctor"
-        }
-        .into());
+            SocketSendError::Retryable("connection closed before reply. use: anarc-ctl doctor".into())
+        });
     }
 
-    let parsed: serde_json::Value = match serde_json::from_str(resp_line.trim()) {
-        Ok(v) => v,
-        Err(_) => return Err("invalid reply. use: status".into()),
-    };
+    let parsed: serde_json::Value = serde_json::from_str(resp_line.trim())
+        .map_err(|_| SocketSendError::Fatal("invalid reply. use: status".into()))?;
 
     let is_ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if is_ok {
@@ -395,7 +462,31 @@ fn send_socket_request(
             .and_then(|v| v.as_str())
             .unwrap_or("agent error. use: tabs")
             .to_string();
-        Err(err)
+        Err(SocketSendError::Fatal(err))
+    }
+}
+
+fn send_socket_request(
+    target: &SocketTarget,
+    request_val: &serde_json::Value,
+    mcp: bool,
+) -> Result<String, String> {
+    let doctor = request_val.get("cmd").and_then(|cmd| cmd.as_str()) == Some("doctor");
+    match send_socket_request_once(target, request_val, mcp, doctor) {
+        Ok(res) => Ok(res),
+        Err(SocketSendError::Fatal(err)) => Err(err),
+        Err(SocketSendError::Retryable(err)) => {
+            if target.explicit.is_some() || doctor {
+                return Err(err);
+            }
+            // Connection dropped before reply (e.g. daemon restart/cold-start race):
+            // wait briefly and reconnect once (connect_socket will clean dead sockets and auto-spawn).
+            std::thread::sleep(Duration::from_millis(250));
+            match send_socket_request_once(target, request_val, mcp, doctor) {
+                Ok(res) => Ok(res),
+                Err(SocketSendError::Retryable(e) | SocketSendError::Fatal(e)) => Err(e),
+            }
+        }
     }
 }
 
@@ -622,16 +713,17 @@ fn get_tool_definitions() -> serde_json::Value {
         },
         {
             "name": "wait_for",
-            "description": format!("Event-driven wait until DOM or text condition is met. {RECOVERY}"),
+            "description": format!("Event-driven wait until DOM, text, or download condition is met. {RECOVERY}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "condition": {
                         "type": "string",
-                        "enum": ["text_appears", "text_disappears", "selector_appears", "selector_disappears", "stable"]
+                        "enum": ["text_appears", "text_disappears", "selector_appears", "selector_disappears", "stable", "download_complete"]
                     },
                     "target": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Text/CSS selector, or filename/URL substring for download_complete"
                     },
                     "timeout_ms": {
                         "type": "integer"
@@ -641,6 +733,27 @@ fn get_tool_definitions() -> serde_json::Value {
                     }
                 },
                 "required": ["condition"]
+            }
+        },
+        {
+            "name": "downloads",
+            "description": format!("List and verify browser downloads (status, byte progress, file path, disk verification). {RECOVERY}"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum number of recent downloads to return (default: 10)"
+                    },
+                    "wait_ms": {
+                        "type": "integer",
+                        "description": "Optional milliseconds to wait for active downloads to finish"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Optional filename or URL substring filter"
+                    }
+                }
             }
         }
     ])
@@ -985,6 +1098,17 @@ fn handle_mcp_request(
                         "cmd": "do",
                         "tab_id": tab_id,
                         "ops": ops
+                    })
+                }
+                "downloads" => {
+                    let limit = arguments.get("limit").and_then(|v| v.as_u64());
+                    let wait_ms = arguments.get("wait_ms").and_then(|v| v.as_u64());
+                    let query = arguments.get("query").and_then(|v| v.as_str());
+                    serde_json::json!({
+                        "cmd": "downloads",
+                        "limit": limit,
+                        "wait_ms": wait_ms,
+                        "query": query
                     })
                 }
                 _ => {
@@ -1609,10 +1733,18 @@ fn main() {
     }
 
     if cmd == "start" {
-        let launched = launch_anarc();
+        if socket_ready(&socket) {
+            println!("anarc started: {}", socket.path().display());
+            return;
+        }
+        let path = socket.path();
+        if let Ok(owner) = paths::agent_socket::lock_owner(&path, false) {
+            let _ = paths::agent_socket::remove_dead_socket(&path, &owner);
+        }
+        let launched = launch_anarc(&socket);
         let mut ready = socket_ready(&socket);
         if !ready && launched {
-            for _ in 0..48 {
+            for _ in 0..60 {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 if socket_ready(&socket) {
                     ready = true;
@@ -1689,6 +1821,45 @@ fn main() {
         "tabs" | "doctor" => {
             serde_json::json!({
                 "cmd": cmd
+            })
+        }
+        "downloads" => {
+            let mut limit: Option<usize> = None;
+            let mut wait_ms: Option<u64> = None;
+            let mut query: Option<String> = None;
+            let mut i = 1;
+            while i < filtered_args.len() {
+                match filtered_args[i].as_str() {
+                    "--wait" => wait_ms = Some(wait_ms.unwrap_or(30_000)),
+                    "--timeout-ms" if i + 1 < filtered_args.len() => {
+                        wait_ms = filtered_args[i + 1].parse::<u64>().ok();
+                        i += 1;
+                    }
+                    "--limit" if i + 1 < filtered_args.len() => {
+                        limit = filtered_args[i + 1].parse::<usize>().ok();
+                        i += 1;
+                    }
+                    "--query" if i + 1 < filtered_args.len() => {
+                        query = Some(filtered_args[i + 1].clone());
+                        i += 1;
+                    }
+                    other => {
+                        if limit.is_none()
+                            && let Ok(n) = other.parse::<usize>()
+                        {
+                            limit = Some(n);
+                        } else if query.is_none() {
+                            query = Some(other.to_string());
+                        }
+                    }
+                }
+                i += 1;
+            }
+            serde_json::json!({
+                "cmd": "downloads",
+                "limit": limit,
+                "wait_ms": wait_ms,
+                "query": query
             })
         }
         "tab" => {
@@ -2099,18 +2270,18 @@ mod tests {
             "Total tool schema JSON length: {char_len} chars, estimated tokens: {max_estimate} (char-based: {token_estimate_by_char}, word-based: {token_estimate_by_words})"
         );
 
-        // Target: Total tool-schema cost across all tools <= 1100 tokens
+        // Target: Total tool-schema cost across all 14 tools <= 1250 tokens
         assert!(
-            max_estimate <= 1100,
-            "Total tool schema token estimate ({max_estimate}) exceeded target limit of 1100 tokens!"
+            max_estimate <= 1250,
+            "Total tool schema token estimate ({max_estimate}) exceeded target limit of 1250 tokens!"
         );
 
         // Also assert each individual tool description is <= 60 tokens (~240 chars)
         let tool_array = tools.as_array().unwrap();
         assert_eq!(
             tool_array.len(),
-            13,
-            "Expected core tools, tabs, tab, doctor, update, upload, eval, set_value, and wait_for"
+            14,
+            "Expected core tools, tabs, tab, doctor, update, upload, eval, set_value, wait_for, and downloads"
         );
         for tool in tool_array {
             let desc = tool.get("description").and_then(|d| d.as_str()).unwrap();
@@ -2225,7 +2396,7 @@ mod tests {
             .unwrap()
             .as_array()
             .unwrap();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 14);
 
         // 5. Tools call with Anarc offline - should return clean error message without hanging
         let call_req = serde_json::json!({

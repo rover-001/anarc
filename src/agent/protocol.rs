@@ -52,6 +52,14 @@ pub enum AgentRequest {
         target: Option<String>,
         timeout_ms: Option<u64>,
     },
+    Downloads {
+        #[serde(default)]
+        limit: Option<usize>,
+        #[serde(default)]
+        wait_ms: Option<u64>,
+        #[serde(default)]
+        query: Option<String>,
+    },
     Attach {
         space_id: Option<String>,
     },
@@ -71,6 +79,7 @@ impl AgentRequest {
             Self::Eval { .. } => "eval",
             Self::SetValue { .. } => "set_value",
             Self::WaitFor { .. } => "wait_for",
+            Self::Downloads { .. } => "downloads",
             Self::Tabs => "tabs",
             Self::Doctor => "doctor",
             Self::Pause => "pause",

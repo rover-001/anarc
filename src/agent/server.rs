@@ -505,6 +505,11 @@ pub fn parse_client_command(input: &str) -> Result<AgentRequest, &'static str> {
             }
         }
         "tabs" => AgentRequest::Tabs,
+        "downloads" => AgentRequest::Downloads {
+            limit: parts.get(1).and_then(|s| s.parse::<usize>().ok()),
+            wait_ms: None,
+            query: None,
+        },
         "doctor" => AgentRequest::Doctor,
         "pause" => AgentRequest::Pause,
         "resume" => AgentRequest::Resume,

@@ -630,18 +630,29 @@ pub(super) fn resolve_target_coords(
         let selector = unquote(css);
         let script = format!(
             r#"(() => {{
-                const el = document.querySelector({sel});
+                const isVisible = (el) => {{
+                    if (!el) return false;
+                    if (typeof el.checkVisibility === 'function' && !el.checkVisibility({{ checkOpacity: false, checkVisibilityCSS: true }})) {{
+                        return false;
+                    }}
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }};
+                const all = Array.from(document.querySelectorAll({sel}));
+                const el = all.find(isVisible);
                 if (!el) return null;
-                el.scrollIntoView({{ block: 'nearest', inline: 'nearest' }});
+                el.scrollIntoView({{ block: 'center', inline: 'center' }});
                 const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return null;
                 return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
             }})()"#,
             sel = serde_json::json!(selector)
         );
         let coords_res = evaluate_action(app, tab_id, &script)?;
         let coords: Option<(i32, i32)> = serde_json::from_str(&coords_res).ok().flatten();
-        return coords
-            .ok_or_else(|| format!("element not found for css selector: {selector}. use: see"));
+        return coords.ok_or_else(|| {
+            format!("element not found or not visible for css selector: {selector}. use: see")
+        });
     }
     if let Some(aria) = target
         .strip_prefix("aria=")
@@ -841,29 +852,105 @@ pub(super) fn focus_field(
     })
 }
 
-/// Dispatch a direct DOM click. SPAs with delegated synthetic handlers can
-/// swallow CDP mouse events even when the element is visually at the right point.
-pub(super) fn dom_click(
+/// Direct DOM `.click()` via CDP on the resolved target element, bypassing
+/// coordinate-swallowing SPA handlers and covering overlays.
+pub(super) fn dom_click_target(
     app: &crate::app::Anarc,
     tab: &str,
-    x: i32,
-    y: i32,
+    ref_id: &str,
+    state_lock: &std::sync::Arc<std::sync::Mutex<super::super::plugin::AgentState>>,
     policy: &PolicyConfig,
 ) -> Result<(), String> {
+    let (x, y) = resolve_target_coords(app, ref_id, tab, state_lock)?;
     check_click_policy(app, tab, x, y, policy)?;
-    let script = format!(
-        r#"(function() {{
-            const el = document.elementFromPoint({x}, {y});
-            if (!el) return 'none';
-            const target = el.closest('a[href], button, [role=button], [role=link], [role=menuitem], input[type=submit], input[type=button]') || el;
-            target.focus?.();
-            target.click?.();
-            return 'ok';
-        }})()"#
-    );
+
+    let norm = normalize_ref_token(ref_id.trim());
+    let script = if let Some(css) = norm
+        .strip_prefix("css=")
+        .or_else(|| norm.strip_prefix("css:"))
+    {
+        let selector = unquote(css);
+        format!(
+            r#"(function() {{
+                const isVisible = (el) => {{
+                    if (!el) return false;
+                    if (typeof el.checkVisibility === 'function' && !el.checkVisibility({{ checkOpacity: false, checkVisibilityCSS: true }})) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }};
+                const target = Array.from(document.querySelectorAll({sel})).find(isVisible);
+                if (!target) return 'none';
+                target.focus?.();
+                target.click?.();
+                return 'ok';
+            }})()"#,
+            sel = serde_json::json!(selector)
+        )
+    } else if let Some(aria) = norm
+        .strip_prefix("aria=")
+        .or_else(|| norm.strip_prefix("aria:"))
+    {
+        let label = unquote(aria);
+        format!(
+            r#"(function() {{
+                const lower = {lbl}.toLowerCase();
+                const target = Array.from(document.querySelectorAll('*')).find(el => {{
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) return false;
+                    const a = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').toLowerCase();
+                    return a.includes(lower) || (el.innerText && el.innerText.trim().toLowerCase() === lower);
+                }});
+                if (!target) return 'none';
+                target.focus?.();
+                target.click?.();
+                return 'ok';
+            }})()"#,
+            lbl = serde_json::json!(label)
+        )
+    } else {
+        let mut expected = ref_name(tab, norm, state_lock).to_lowercase();
+        if expected.is_empty() && !is_ref_id(norm) {
+            expected = norm.to_lowercase();
+        }
+        format!(
+            r#"(function() {{
+                const wanted = {expected};
+                const labelOf = (el) => ((el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || '') + '').trim().toLowerCase();
+                let target = null;
+                if (wanted) {{
+                    const candidates = Array.from(document.querySelectorAll('a[href], button, [role=button], [role=link], [role=menuitem], [role=option], input[type=submit], input[type=button], input, textarea, [tabindex]')).filter(el => {{
+                        const r = el.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) return false;
+                        const lbl = labelOf(el);
+                        return lbl && (lbl.includes(wanted) || wanted.includes(lbl));
+                    }});
+                    let bestDist = Infinity;
+                    for (const c of candidates) {{
+                        const r = c.getBoundingClientRect();
+                        const cx = r.left + r.width / 2;
+                        const cy = r.top + r.height / 2;
+                        const dist = Math.hypot(cx - {x}, cy - {y});
+                        if (dist < bestDist) {{
+                            bestDist = dist;
+                            target = c;
+                        }}
+                    }}
+                }}
+                if (!target) {{
+                    const el = document.elementFromPoint({x}, {y});
+                    if (!el) return 'none';
+                    target = el.closest('a[href], button, [role=button], [role=link], [role=menuitem], input[type=submit], input[type=button]') || el;
+                }}
+                target.focus?.();
+                target.click?.();
+                return 'ok';
+            }})()"#,
+            expected = serde_json::json!(expected)
+        )
+    };
     match evaluate_action(app, tab, &script)?.as_str() {
         "ok" => Ok(()),
-        "none" => Err("no clickable element at coordinates. use: see".into()),
+        "none" => Err("no clickable element found for DOM click. use: see".into()),
         _ => Err("DOM click failed. use: see".into()),
     }
 }
@@ -877,11 +964,14 @@ pub(super) fn check_occlusion(
     state_lock: &std::sync::Arc<std::sync::Mutex<super::super::plugin::AgentState>>,
 ) -> Result<(), String> {
     let norm = normalize_ref_token(ref_id.trim());
+    let css_selector = norm
+        .strip_prefix("css=")
+        .or_else(|| norm.strip_prefix("css:"))
+        .map(unquote);
     let mut expected = ref_name(tab_id, norm, state_lock).to_lowercase();
     if expected.is_empty()
         && !is_ref_id(norm)
-        && !norm.starts_with("css=")
-        && !norm.starts_with("css:")
+        && css_selector.is_none()
         && !norm.starts_with("aria=")
         && !norm.starts_with("aria:")
     {
@@ -891,6 +981,24 @@ pub(super) fn check_occlusion(
         r#"(function() {{
             const el = document.elementFromPoint({x}, {y});
             if (!el) return 'ok';
+            const cssSel = {css_sel};
+            if (cssSel) {{
+                const isVisible = (n) => {{
+                    if (!n) return false;
+                    if (typeof n.checkVisibility === 'function' && !n.checkVisibility({{ checkOpacity: false, checkVisibilityCSS: true }})) return false;
+                    const r = n.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }};
+                const targetEl = Array.from(document.querySelectorAll(cssSel)).find(isVisible);
+                if (targetEl && (targetEl === el || targetEl.contains(el) || el.contains(targetEl))) {{
+                    return 'ok';
+                }}
+                if (targetEl) {{
+                    const hit = el.closest('a[href], button, [role=button], [role=link], [role=menuitem], [role=option], input, textarea, [contenteditable]') || el;
+                    const actual = ((hit.getAttribute('aria-label') || hit.getAttribute('title') || hit.innerText || hit.tagName || '') + '').trim().toLowerCase().slice(0, 60);
+                    return '!overlay:' + (actual || 'occluding element');
+                }}
+            }}
             const hit = el.closest('a[href], button, [role=button], [role=link], [role=menuitem], [role=option], input, textarea, [contenteditable]') || el;
             const actual = ((hit.getAttribute('aria-label') || hit.getAttribute('title') || hit.innerText || hit.value || '') + '').trim().toLowerCase();
             const wanted = {expected};
@@ -910,7 +1018,8 @@ pub(super) fn check_occlusion(
             if (wanted && (actual.includes(wanted) || wanted.includes(actual))) return 'ok';
             return '!overlay:' + actual;
         }})()"#,
-        expected = serde_json::json!(expected)
+        expected = serde_json::json!(expected),
+        css_sel = serde_json::json!(css_selector)
     );
     let eval_rx = app.engine.evaluate(tab_id, &script);
     if let Ok(Ok(res)) = futures_lite::future::block_on(async { eval_rx.recv().await }) {

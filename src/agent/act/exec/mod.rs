@@ -9,7 +9,7 @@ use anarc_telemetry::schema::ErrorCode;
 use super::super::policy::{PolicyConfig, resolve_secret};
 use super::super::protocol::AgentResponse;
 use super::dom::{
-    check_occlusion, click_at, dblclick_at, dom_click, focus_field, press_key, ref_name,
+    check_occlusion, click_at, dblclick_at, dom_click_target, focus_field, press_key, ref_name,
     resolve_semantic_coords, resolve_target_coords, submit, type_at,
 };
 use super::note_error;
@@ -209,9 +209,7 @@ fn execute_single_op(
             Ok(())
         }
         ActionOp::DomClick { ref_id } => {
-            let (cx, cy) = resolve_target_coords(app, ref_id, tab_id, state_lock)?;
-            check_occlusion(app, tab_id, cx, cy, ref_id, state_lock)?;
-            dom_click(app, tab_id, cx, cy, policy_config)?;
+            dom_click_target(app, tab_id, ref_id, state_lock, policy_config)?;
             crate::agent::playbook::record_action(&format!("clickjs {ref_id}"));
             Ok(())
         }

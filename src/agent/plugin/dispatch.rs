@@ -592,6 +592,60 @@ pub(crate) fn handle_agent_request(
             target,
             timeout_ms,
         } => {
+            if condition == "download_complete" {
+                let ms = timeout_ms.unwrap_or(30000);
+                let query = target.filter(|s| !s.trim().is_empty());
+                let poller = app.engine.downloads_poller();
+                let initial_ids: std::collections::HashSet<u32> = poller()
+                    .iter()
+                    .filter(|r| r.complete || r.canceled)
+                    .map(|r| r.id)
+                    .collect();
+                std::thread::Builder::new()
+                    .name("anarc-download-wait".into())
+                    .spawn(move || {
+                        let start = std::time::Instant::now();
+                        let deadline = start + std::time::Duration::from_millis(ms);
+                        loop {
+                            let records = poller();
+                            let matched = records.iter().rev().find(|r| {
+                                download_matches_query(r, query.as_deref())
+                                    && (r.complete || r.canceled)
+                                    && (!initial_ids.contains(&r.id) || query.is_some())
+                            });
+                            if let Some(rec) = matched {
+                                if rec.canceled {
+                                    note_error(ErrorCode::Other);
+                                    let _ = resp_tx.try_send(AgentResponse::err(format!(
+                                        "download canceled: {} ({})",
+                                        rec.path.display(),
+                                        rec.url
+                                    )));
+                                    return;
+                                }
+                                let elapsed = start.elapsed().as_millis();
+                                let disk = std::fs::metadata(&rec.path)
+                                    .map(|m| format!("verified {}B", m.len()))
+                                    .unwrap_or_else(|_| "missing".into());
+                                let _ = resp_tx.try_send(AgentResponse::success(format!(
+                                    "ok wait_for download_complete ({elapsed}ms) · {} ({disk})",
+                                    rec.path.display()
+                                )));
+                                return;
+                            }
+                            if std::time::Instant::now() >= deadline {
+                                note_error(ErrorCode::Timeout);
+                                let _ = resp_tx.try_send(AgentResponse::err(
+                                    "timed out waiting for download_complete. use: downloads",
+                                ));
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                    })
+                    .ok();
+                return;
+            }
             let target_tab = tab_id.unwrap_or_else(|| app.active_tab_id().to_string());
             let ms = timeout_ms.unwrap_or(30000);
             let target_str = target.unwrap_or_default();
@@ -648,6 +702,49 @@ pub(crate) fn handle_agent_request(
                 })
                 .ok();
         }
+        AgentRequest::Downloads {
+            limit,
+            wait_ms,
+            query,
+        } => {
+            let max_items = limit.unwrap_or(10).clamp(1, 50);
+            let wait = wait_ms.unwrap_or(0).min(300_000);
+            if wait == 0 {
+                let records = app.engine.downloads();
+                let _ = resp_tx.try_send(AgentResponse::success(format_downloads_list(
+                    &records,
+                    max_items,
+                    query.as_deref(),
+                )));
+                return;
+            }
+            let poller = app.engine.downloads_poller();
+            std::thread::Builder::new()
+                .name("anarc-downloads-wait".into())
+                .spawn(move || {
+                    let deadline =
+                        std::time::Instant::now() + std::time::Duration::from_millis(wait);
+                    loop {
+                        let records = poller();
+                        let has_active = records
+                            .iter()
+                            .any(|r| download_matches_query(r, query.as_deref()) && !r.complete && !r.canceled);
+                        let has_complete = records
+                            .iter()
+                            .any(|r| download_matches_query(r, query.as_deref()) && (r.complete || r.canceled));
+                        if (!has_active && has_complete) || std::time::Instant::now() >= deadline {
+                            let _ = resp_tx.try_send(AgentResponse::success(format_downloads_list(
+                                &records,
+                                max_items,
+                                query.as_deref(),
+                            )));
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                })
+                .ok();
+        }
         AgentRequest::Attach { space_id } => {
             let chosen_space = space_id.clone().unwrap_or_else(|| "Agent".into());
             let is_personal = chosen_space != "Agent";
@@ -663,6 +760,48 @@ pub(crate) fn handle_agent_request(
             };
             let _ = resp_tx.try_send(AgentResponse::success(notice));
         }
+    }
+}
+
+fn download_matches_query(record: &crate::engine::DownloadRecord, query: Option<&str>) -> bool {
+    let Some(q) = query.map(str::trim).filter(|q| !q.is_empty()) else {
+        return true;
+    };
+    let q_lower = q.to_lowercase();
+    record.path.to_string_lossy().to_lowercase().contains(&q_lower)
+        || record.url.to_lowercase().contains(&q_lower)
+}
+
+fn format_downloads_list(
+    records: &[crate::engine::DownloadRecord],
+    limit: usize,
+    query: Option<&str>,
+) -> String {
+    let lines: Vec<String> = records
+        .iter()
+        .rev()
+        .filter(|r| download_matches_query(r, query))
+        .take(limit)
+        .map(|r| {
+            let status = if r.canceled {
+                "canceled".to_string()
+            } else if r.complete {
+                match std::fs::metadata(&r.path) {
+                    Ok(meta) => format!("complete verified:{}B", meta.len()),
+                    Err(_) => "complete missing".to_string(),
+                }
+            } else if r.total_bytes > 0 {
+                format!("in_progress {}/{}B", r.received_bytes, r.total_bytes)
+            } else {
+                format!("in_progress {}B", r.received_bytes)
+            };
+            format!("#{} {} {} ({})", r.id, status, r.path.display(), r.url)
+        })
+        .collect();
+    if lines.is_empty() {
+        "no downloads".into()
+    } else {
+        lines.join("\n")
     }
 }
 

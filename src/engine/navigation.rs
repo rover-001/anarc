@@ -100,6 +100,15 @@ impl Engine {
             .map(|events| events.downloads.clone())
             .unwrap_or_default()
     }
+    pub fn downloads_poller(&self) -> impl Fn() -> Vec<DownloadRecord> + Send + Sync + 'static {
+        let events = std::sync::Arc::clone(&self.events);
+        move || {
+            events
+                .lock()
+                .map(|events| events.downloads.clone())
+                .unwrap_or_default()
+        }
+    }
     #[cfg(test)]
     pub(crate) fn push_download_test(&self, record: DownloadRecord) {
         if let Ok(mut events) = self.events.lock() {
