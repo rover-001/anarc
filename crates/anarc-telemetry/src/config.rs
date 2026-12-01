@@ -49,6 +49,8 @@ pub struct TelemetryConfig {
     #[serde(default)]
     pub consent: ConsentState,
     pub install: Option<InstallIdRecord>,
+    #[serde(default)]
+    pub first_seen_day: Option<u64>,
 }
 
 impl TelemetryConfig {
@@ -65,12 +67,25 @@ impl TelemetryConfig {
     /// Write failures are ignored: telemetry must never affect the host app.
     pub fn load_or_create(path: &Path, now_day: u64) -> Self {
         let mut config = Self::load(path);
+        let mut dirty = false;
+        if config.first_seen_day.is_none() {
+            config.first_seen_day = Some(
+                config
+                    .install
+                    .as_ref()
+                    .map_or(now_day, |record| record.generated_day.min(now_day)),
+            );
+            dirty = true;
+        }
         let rotate = config
             .install
             .as_ref()
             .is_none_or(|record| record.is_due_for_rotation(now_day));
         if rotate {
             config.install = Some(InstallIdRecord::new(now_day));
+            dirty = true;
+        }
+        if dirty {
             let _ = config.save(path);
         }
         config

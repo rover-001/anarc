@@ -10,18 +10,44 @@
  */
 
 export const MAX_BODY_BYTES = 4096;
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const DISTRO_MAX = 5; // arch=0 ubuntu=1 fedora=2 debian=3 nixos=4 other=5
 const ARCH_MAX = 1; // x86_64=0 aarch64=1
 const HARNESS_MAX = 3; // claude=0 codex=1 antigravity=2 other=3
+const GPU_BACKEND_MAX = 2; // vulkan_angle=0 gl_angle=1 other=2
+const PLUGIN_ID_MAX = 10; // reader=0..agent_control=9, other=10
+const MAX_PLUGINS = 16;
 const BUCKET_MAX = 9; // widest band set: ref-resolve success (0..9)
 const APP_VERSION_MAX_CHARS = 128; // bounded even though it is a free-form string
 
 // UUID v4 with RFC 4122 variant bits (8/9/a/b).
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const PING_KEYS = ["schema_version", "app_version", "distro", "arch", "install_id", "agent"];
+const PING_KEYS = [
+  "schema_version",
+  "app_version",
+  "distro",
+  "arch",
+  "install_id",
+  "agent",
+  "browser",
+  "plugins",
+];
+const BROWSER_KEYS = [
+  "gpu_backend",
+  "unclean_exits",
+  "cef_crashes",
+  "days_since_install",
+  "session_minutes",
+  "startup_ms",
+  "tabs_opened",
+  "slow_frames",
+  "tab_evictions",
+  "friction",
+];
+const FRICTION_KEYS = ["shield_toggled_off", "auth_recovery", "download_failed", "paste_failed"];
+const PLUGIN_KEYS = ["id", "enabled", "invocations", "errors"];
 const AGENT_KEYS = [
   "enabled",
   "harness",
@@ -171,6 +197,80 @@ function validateAgent(value, path) {
   };
 }
 
+function validateFriction(value, path) {
+  const shape = exactKeys(value, FRICTION_KEYS, path);
+  if (shape) return shape;
+  const out = {};
+  for (const key of FRICTION_KEYS) {
+    const error = bucket(value[key], 4, `${path}.${key}`);
+    if (error) return error;
+    out[key] = value[key];
+  }
+  return { ok: true, value: out };
+}
+
+function validateBrowser(value, path) {
+  const shape = exactKeys(value, BROWSER_KEYS, path);
+  if (shape) return shape;
+  const gpuError = intInRange(value.gpu_backend, 0, GPU_BACKEND_MAX, "invalid_enum", `${path}.gpu_backend`);
+  if (gpuError) return gpuError;
+
+  const bands = [
+    [value.unclean_exits, 4, "unclean_exits"],
+    [value.cef_crashes, 4, "cef_crashes"],
+    [value.days_since_install, 4, "days_since_install"],
+    [value.session_minutes, 4, "session_minutes"],
+    [value.startup_ms, 3, "startup_ms"],
+    [value.tabs_opened, 4, "tabs_opened"],
+    [value.slow_frames, 4, "slow_frames"],
+    [value.tab_evictions, 4, "tab_evictions"],
+  ];
+  const simple = {};
+  for (const [raw, max, key] of bands) {
+    const error = bucket(raw, max, `${path}.${key}`);
+    if (error) return error;
+    simple[key] = raw;
+  }
+
+  const friction = validateFriction(value.friction, `${path}.friction`);
+  if (!friction.ok) return friction;
+
+  return {
+    ok: true,
+    value: {
+      gpu_backend: value.gpu_backend,
+      ...simple,
+      friction: friction.value,
+    },
+  };
+}
+
+function validatePlugins(value, path) {
+  if (!Array.isArray(value)) return fail("invalid_type", path);
+  if (value.length > MAX_PLUGINS) return fail("invalid_length", path);
+  const out = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const itemPath = `${path}[${i}]`;
+    const item = value[i];
+    const shape = exactKeys(item, PLUGIN_KEYS, itemPath);
+    if (shape) return shape;
+    const idError = intInRange(item.id, 0, PLUGIN_ID_MAX, "invalid_enum", `${itemPath}.id`);
+    if (idError) return idError;
+    if (typeof item.enabled !== "boolean") return fail("invalid_type", `${itemPath}.enabled`);
+    const invError = bucket(item.invocations, 4, `${itemPath}.invocations`);
+    if (invError) return invError;
+    const errError = bucket(item.errors, 4, `${itemPath}.errors`);
+    if (errError) return errError;
+    out.push({
+      id: item.id,
+      enabled: item.enabled,
+      invocations: item.invocations,
+      errors: item.errors,
+    });
+  }
+  return { ok: true, value: out };
+}
+
 /** Validate one parsed JSON value against the fixed schema. */
 export function validatePing(value) {
   const shape = exactKeys(value, PING_KEYS, "$");
@@ -194,6 +294,16 @@ export function validatePing(value) {
     agent = result.value;
   }
 
+  let browser = null;
+  if (value.browser !== null) {
+    const result = validateBrowser(value.browser, "$.browser");
+    if (!result.ok) return result;
+    browser = result.value;
+  }
+
+  const plugins = validatePlugins(value.plugins, "$.plugins");
+  if (!plugins.ok) return plugins;
+
   return {
     ok: true,
     value: {
@@ -203,6 +313,8 @@ export function validatePing(value) {
       arch: value.arch,
       install_id: value.install_id,
       agent,
+      browser,
+      plugins: plugins.value,
     },
   };
 }

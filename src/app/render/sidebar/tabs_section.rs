@@ -3,6 +3,32 @@
 use super::super::*;
 use super::{SidebarTab, open_sidebar_context_menu};
 
+fn start_sidebar_tab_drag(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    drag_value: TabDrag,
+    app_view: gpui_kit::WeakEntity<Anarc>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    row.on_drag(
+        drag_value,
+        move |drag: &TabDrag, pointer_offset, _window, cx: &mut gpui_kit::App| {
+            app_view
+                .update(cx, |this, cx| {
+                    this.kept_drag_source_id = None;
+                    this.kept_drag_hovered_tab = None;
+                    this.kept_drag_hover_after = false;
+                    this.kept_section_drag_hovered = false;
+                    cx.notify();
+                })
+                .ok();
+            let favicon = drag.favicon.clone();
+            cx.new(|_| TabDragGhost {
+                favicon,
+                pointer_offset,
+            })
+        },
+    )
+}
+
 impl Anarc {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_split_group_section(
@@ -32,6 +58,13 @@ impl Anarc {
         crate::engine::log_favicon_row_rendered(&first.0, first.2.is_some());
         crate::engine::log_favicon_row_rendered(&second.0, second.2.is_some());
         let group_id = pair.first.clone();
+        let group_drag_value = TabDrag {
+            tab_id: pair.first.clone(),
+            favicon: first.2.clone(),
+            source_kept: false,
+            is_split_group: true,
+        };
+        let group_drag_app_view = cx.weak_entity();
         let target_rotation = if expanded { std::f32::consts::PI } else { 0.0 };
         let chevron = Icon::new(IconName::ChevronDown).size(px(14.0 * UI_SCALE));
         let chevron = if ui::motion::reduced_motion() {
@@ -56,6 +89,7 @@ impl Anarc {
         let group_active = !expanded && pair.panes().contains(&active_tab_id.unwrap_or_default());
         let group_row = div()
             .id("split-tab-group")
+            .debug_selector(|| "split-tab-group".into())
             .flex_none()
             .w_full()
             .h(px(visual::TAB_ROW_HEIGHT))
@@ -124,6 +158,7 @@ impl Anarc {
                     let (x, y, width, height) = tab_context_menu_position(event, window);
                     this.tab_context_menu = Some(TabContextMenu {
                         tab_id: group_id.clone(),
+                        is_split_group: true,
                         showing_split_targets: false,
                         x,
                         y,
@@ -134,6 +169,7 @@ impl Anarc {
                     cx.notify();
                 }),
             );
+        let group_row = start_sidebar_tab_drag(group_row, group_drag_value, group_drag_app_view);
 
         sidebar_content = sidebar_content.child(group_row);
         if expanded {
@@ -243,8 +279,12 @@ impl Anarc {
                 style.bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
             })
             .on_drop::<TabDrag>(cx.listener(|this, drag: &TabDrag, _window, cx| {
-                this.clear_tab_section(&drag.tab_id);
-                this.move_tab_to_end(&drag.tab_id);
+                if drag.is_split_group {
+                    this.pin_split_group(false);
+                } else {
+                    this.clear_tab_section(&drag.tab_id);
+                    this.move_tab_to_end(&drag.tab_id);
+                }
                 cx.notify();
             }))
             .child(regular_tabs)
@@ -277,6 +317,7 @@ impl Anarc {
             tab_id: tab_id.clone(),
             favicon: favicon.clone(),
             source_kept: false,
+            is_split_group: false,
         };
         let drag_app_view = cx.weak_entity();
         let drag_over_view = cx.weak_entity();
@@ -370,6 +411,7 @@ impl Anarc {
                     let (x, y, width, height) = tab_context_menu_position(event, window);
                     this.tab_context_menu = Some(TabContextMenu {
                         tab_id: context_tab.clone(),
+                        is_split_group: false,
                         showing_split_targets: false,
                         x,
                         y,
@@ -381,25 +423,7 @@ impl Anarc {
                 }),
             )
             .when(!is_blank_tab, |row| {
-                row.on_drag(
-                    drag_value,
-                    move |drag: &TabDrag, pointer_offset, _window, cx: &mut gpui_kit::App| {
-                        drag_app_view
-                            .update(cx, |this, cx| {
-                                this.kept_drag_source_id = None;
-                                this.kept_drag_hovered_tab = None;
-                                this.kept_drag_hover_after = false;
-                                this.kept_section_drag_hovered = false;
-                                cx.notify();
-                            })
-                            .ok();
-                        let favicon = drag.favicon.clone();
-                        cx.new(|_| TabDragGhost {
-                            favicon,
-                            pointer_offset,
-                        })
-                    },
-                )
+                start_sidebar_tab_drag(row, drag_value, drag_app_view)
             })
             .drag_over::<TabDrag>(move |style, _, _, app| {
                 drag_over_view
@@ -562,6 +586,13 @@ fn render_split_member_row(
     let member_id = member.0.clone();
     let member_animation_id = member_id.clone();
     let close_id = member_id.clone();
+    let drag_value = TabDrag {
+        tab_id: member_id.clone(),
+        favicon: member.2.clone(),
+        source_kept: false,
+        is_split_group: false,
+    };
+    let drag_app_view = cx.weak_entity();
     let stagger = std::time::Duration::from_millis(30 * pane_index as u64);
     let base = ui::motion::row_enter();
     let base_duration = base.duration();
@@ -572,8 +603,10 @@ fn render_split_member_row(
     let base_easing = base.easing();
     crate::engine::log_favicon_row_rendered(&member.0, member.2.is_some());
 
+    let debug_member_id = format!("split-member-{member_id}");
     let row = div()
         .id(format!("split-member-{member_id}"))
+        .debug_selector(move || debug_member_id.clone())
         .flex_none()
         .w_full()
         .h(px(visual::TAB_ROW_HEIGHT))
@@ -644,6 +677,7 @@ fn render_split_member_row(
                 let (x, y, width, height) = tab_context_menu_position(event, window);
                 this.tab_context_menu = Some(TabContextMenu {
                     tab_id: member_id.clone(),
+                    is_split_group: false,
                     showing_split_targets: false,
                     x,
                     y,
@@ -654,6 +688,7 @@ fn render_split_member_row(
                 cx.notify();
             }),
         );
+    let row = start_sidebar_tab_drag(row, drag_value, drag_app_view);
 
     if !animate_members {
         return row.into_any_element();

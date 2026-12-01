@@ -36,6 +36,34 @@ const pingValidator = v.object({
       plugins_installed: v.number(),
     }),
   ),
+  browser: v.union(
+    v.null(),
+    v.object({
+      gpu_backend: v.number(),
+      unclean_exits: v.number(),
+      cef_crashes: v.number(),
+      days_since_install: v.number(),
+      session_minutes: v.number(),
+      startup_ms: v.number(),
+      tabs_opened: v.number(),
+      slow_frames: v.number(),
+      tab_evictions: v.number(),
+      friction: v.object({
+        shield_toggled_off: v.number(),
+        auth_recovery: v.number(),
+        download_failed: v.number(),
+        paste_failed: v.number(),
+      }),
+    }),
+  ),
+  plugins: v.array(
+    v.object({
+      id: v.number(),
+      enabled: v.boolean(),
+      invocations: v.number(),
+      errors: v.number(),
+    }),
+  ),
 });
 
 const ACTION_KEYS = ["click", "ty", "navigate", "read", "other"] as const;
@@ -151,6 +179,64 @@ export const recordPing = internalMutation({
         } else {
           await ctx.db.insert("agent_daily", { day, harness, ...fields });
         }
+      }
+    }
+
+    const browser = ping.browser;
+    if (browser) {
+      const row = await ctx.db
+        .query("browser_daily")
+        .withIndex("by_day_version_gpu", (q) =>
+          q.eq("day", day).eq("version", ping.app_version).eq("gpuBackend", browser.gpu_backend),
+        )
+        .unique();
+      const fields = {
+        pings: (row?.pings ?? 0) + 1,
+        uncleanExits: bump(row?.uncleanExits, browser.unclean_exits, 5),
+        cefCrashes: bump(row?.cefCrashes, browser.cef_crashes, 5),
+        daysSinceInstall: bump(row?.daysSinceInstall, browser.days_since_install, 5),
+        sessionMinutes: bump(row?.sessionMinutes, browser.session_minutes, 5),
+        startupMs: bump(row?.startupMs, browser.startup_ms, 4),
+        tabsOpened: bump(row?.tabsOpened, browser.tabs_opened, 5),
+        slowFrames: bump(row?.slowFrames, browser.slow_frames, 5),
+        tabEvictions: bump(row?.tabEvictions, browser.tab_evictions, 5),
+        friction: {
+          shieldToggledOff: bump(row?.friction?.shieldToggledOff, browser.friction.shield_toggled_off, 5),
+          authRecovery: bump(row?.friction?.authRecovery, browser.friction.auth_recovery, 5),
+          downloadFailed: bump(row?.friction?.downloadFailed, browser.friction.download_failed, 5),
+          pasteFailed: bump(row?.friction?.pasteFailed, browser.friction.paste_failed, 5),
+        },
+      };
+      if (row) {
+        await ctx.db.patch(row._id, fields);
+      } else {
+        await ctx.db.insert("browser_daily", {
+          day,
+          version: ping.app_version,
+          gpuBackend: browser.gpu_backend,
+          ...fields,
+        });
+      }
+    }
+
+    const seenPlugins = new Set<number>();
+    for (const plugin of ping.plugins) {
+      if (seenPlugins.has(plugin.id)) continue;
+      seenPlugins.add(plugin.id);
+      const row = await ctx.db
+        .query("plugin_daily")
+        .withIndex("by_day_plugin", (q) => q.eq("day", day).eq("pluginId", plugin.id))
+        .unique();
+      const fields = {
+        pings: (row?.pings ?? 0) + 1,
+        enabledPings: (row?.enabledPings ?? 0) + (plugin.enabled ? 1 : 0),
+        invocations: bump(row?.invocations, plugin.invocations, 5),
+        errors: bump(row?.errors, plugin.errors, 5),
+      };
+      if (row) {
+        await ctx.db.patch(row._id, fields);
+      } else {
+        await ctx.db.insert("plugin_daily", { day, pluginId: plugin.id, ...fields });
       }
     }
 

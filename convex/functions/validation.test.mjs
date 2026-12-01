@@ -10,7 +10,7 @@ import { MAX_BODY_BYTES, byteLength, checkBodySize, parsePingBody, validatePing 
 
 function validPing() {
   return {
-    schema_version: 1,
+    schema_version: 2,
     app_version: "0.1.0",
     distro: 0,
     arch: 0,
@@ -27,6 +27,26 @@ function validPing() {
       errors_by_code: { stale_ref: 1, not_found: 0, timeout: 0, other: 3 },
       plugins_installed: 0,
     },
+    browser: {
+      gpu_backend: 1,
+      unclean_exits: 0,
+      cef_crashes: 0,
+      days_since_install: 2,
+      session_minutes: 3,
+      startup_ms: 1,
+      tabs_opened: 2,
+      slow_frames: 0,
+      tab_evictions: 0,
+      friction: {
+        shield_toggled_off: 0,
+        auth_recovery: 0,
+        download_failed: 0,
+        paste_failed: 0,
+      },
+    },
+    plugins: [
+      { id: 6, enabled: true, invocations: 2, errors: 0 },
+    ],
   };
 }
 
@@ -46,11 +66,13 @@ test("valid payload accepted and normalized", () => {
   assert.deepEqual(result.value, validPing());
 });
 
-test("agent:null is valid and all required fields still enforced", () => {
+test("agent:null and browser:null are valid and all required fields still enforced", () => {
   const ping = validPing();
   ping.agent = null;
+  ping.browser = null;
+  ping.plugins = [];
   assert.equal(validatePing(ping).ok, true);
-  for (const key of ["schema_version", "app_version", "distro", "arch", "install_id", "agent"]) {
+  for (const key of ["schema_version", "app_version", "distro", "arch", "install_id", "agent", "browser", "plugins"]) {
     const missing = clone(ping);
     delete missing[key];
     expectRejectedWith(missing, "missing_field");
@@ -116,7 +138,7 @@ test("out-of-range enum and bucket codes rejected", () => {
     ["distro", 6, "invalid_enum"],
     ["distro", -1, "invalid_enum"],
     ["arch", 2, "invalid_enum"],
-    ["schema_version", 2, "invalid_schema_version"],
+    ["schema_version", 3, "invalid_schema_version"],
   ];
   for (const [key, value, code] of cases) {
     const ping = validPing();

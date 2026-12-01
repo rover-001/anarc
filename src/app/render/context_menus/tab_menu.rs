@@ -34,6 +34,7 @@ impl Anarc {
         self.tab_menu_transition = transition;
         let (menu, is_closing, serial) = synced?;
         let target_id = menu.tab_id;
+        let is_split_group = menu.is_split_group;
         let menu_width = menu.width;
         let showing_split_targets = menu.showing_split_targets;
         let menu_x = menu.x;
@@ -72,7 +73,7 @@ impl Anarc {
         if showing_split_targets && crate::plugins::split_view_enabled() {
             panel = self.append_split_target_items(panel, theme, &target_id, tabs, cx);
         } else {
-            panel = self.append_tab_menu_items(panel, theme, &target_id, cx);
+            panel = self.append_tab_menu_items(panel, theme, &target_id, is_split_group, cx);
         }
 
         let panel = panel.with_spring(
@@ -165,6 +166,7 @@ impl Anarc {
         mut panel: gpui_kit::Stateful<gpui_kit::Div>,
         theme: visual::SpaceTheme,
         target_id: &str,
+        is_split_group: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let target_tab = self
@@ -178,7 +180,11 @@ impl Anarc {
             .as_ref()
             .is_some_and(|pair| pair.panes().contains(&target_id));
         // Favorites and pins are one section; `fav`/`pin` stay aliases.
-        let target_kept = target_tab.is_some_and(|tab| tab.is_pinned());
+        let target_kept = if is_split_group {
+            self.is_split_group_pinned()
+        } else {
+            target_tab.is_some_and(|tab| tab.is_pinned())
+        };
         let target_grouped = target_tab.is_some_and(|tab| tab.kept_group.is_some());
         let target_folder = target_tab.and_then(|tab| tab.folder.clone());
         let target_folders = self
@@ -198,10 +204,24 @@ impl Anarc {
                 } else {
                     IconName::Pin
                 },
-                if target_kept { "Unpin tab" } else { "Pin tab" },
+                if is_split_group {
+                    if target_kept {
+                        "Unpin split tabs"
+                    } else {
+                        "Pin split tabs"
+                    }
+                } else if target_kept {
+                    "Unpin tab"
+                } else {
+                    "Pin tab"
+                },
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.pin_tab(&pin_id, !target_kept);
+                if is_split_group {
+                    this.pin_split_group(!target_kept);
+                } else {
+                    this.pin_tab(&pin_id, !target_kept);
+                }
                 this.tab_context_menu = None;
                 cx.notify();
             })),

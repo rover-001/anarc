@@ -39,6 +39,7 @@ impl Anarc {
     ) {
         self.tab_context_menu = Some(super::super::TabContextMenu {
             tab_id,
+            is_split_group: false,
             showing_split_targets: false,
             x,
             y,
@@ -85,6 +86,12 @@ impl Anarc {
                 self.emit_plugin_text("tab.activated", tab_id.to_owned());
             }
         }
+        if let Some(pane_index) = self
+            .stored_split_pair()
+            .and_then(|pair| pair.panes().iter().position(|id| *id == tab_id))
+        {
+            self.focused_pane = pane_index;
+        }
         if let Some(url) = target_nav {
             self.engine.navigate(tab_id, &url);
             self.save_state();
@@ -119,6 +126,29 @@ impl Anarc {
     /// diverges in saved state.
     pub(crate) fn pin_tab(&mut self, tab_id: &str, pinned: bool) {
         self.set_tab_kept(tab_id, pinned);
+    }
+
+    pub(crate) fn pin_split_group(&mut self, pinned: bool) {
+        let Some(pair) = self.stored_split_pair() else {
+            return;
+        };
+        for pane_id in pair.panes() {
+            self.set_tab_kept(pane_id, pinned);
+        }
+    }
+
+    pub(in crate::app) fn is_split_group_pinned(&self) -> bool {
+        let Some(pair) = self.stored_split_pair() else {
+            return false;
+        };
+        let space = self.active_space();
+        pair.panes().into_iter().all(|id| {
+            space
+                .tabs
+                .iter()
+                .find(|tab| tab.id == id)
+                .is_some_and(|tab| tab.is_pinned())
+        })
     }
 
     fn set_tab_kept(&mut self, tab_id: &str, kept: bool) {
@@ -311,6 +341,7 @@ impl Anarc {
         self.reorder_tab_relative(tab_id, anchor, after);
     }
     pub(crate) fn add_tab(&mut self) {
+        crate::agent::telemetry::telemetry().counters.note_tab_opened();
         self.close_peek();
         self.close_app_page();
         self.plugins_menu_open = false;
@@ -616,6 +647,7 @@ impl Anarc {
         self.focused_pane = 0;
         self.split_ratio = 0.5;
         self.split_ratio_y = 0.5;
+        crate::agent::telemetry::note_plugin_invoked("lumen.split-view");
         self.save_state();
         true
     }

@@ -40,6 +40,12 @@ impl Anarc {
             .map(|tab| tab.url.clone());
         if let Some(url) = url {
             let enabled = self.engine.toggle_shield_for_tab(&id, &url);
+            crate::agent::telemetry::note_plugin_invoked("lumen.shield");
+            if !enabled {
+                crate::agent::telemetry::telemetry()
+                    .counters
+                    .note_shield_toggled_off();
+            }
             eprintln!(
                 "Anarc shield {} for {}",
                 if enabled { "enabled" } else { "disabled" },

@@ -12,22 +12,28 @@ impl Anarc {
         active_tab_id: Option<&str>,
         tabs: &[SidebarTab],
         stored_split_pair: Option<&SplitPair>,
+        in_space_transition: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_space = self.active_space();
         let dragging = cx.has_active_drag();
         let dragged_kept_source = self.kept_drag_source_id.as_deref();
+        let split_pinned = self.is_split_group_pinned();
         let kept_tabs = tabs
             .iter()
             .filter(|(id, _, _)| {
-                let is_split =
-                    stored_split_pair.is_some_and(|pair| pair.panes().contains(&id.as_str()));
+                let secondary_split_pane = split_pinned
+                    && stored_split_pair.is_some_and(|pair| {
+                        pair.panes().into_iter().skip(1).any(|pane| pane == id.as_str())
+                    });
                 let is_kept = active_space
                     .tabs
                     .iter()
                     .find(|tab| tab.id == *id)
                     .is_some_and(|tab| tab.is_pinned());
-                !is_split && is_kept && !(dragging && dragged_kept_source == Some(id.as_str()))
+                !secondary_split_pane
+                    && is_kept
+                    && !(dragging && dragged_kept_source == Some(id.as_str()))
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -63,6 +69,21 @@ impl Anarc {
             for (row_index, (group, members)) in rows.iter().enumerate() {
                 if group.is_none() || members.len() == 1 {
                     let (id, title, favicon) = &members[0];
+                    if split_pinned
+                        && let Some(pair) = stored_split_pair
+                        && pair.first == *id
+                    {
+                        kept_boxes = self.render_split_group_section(
+                            kept_boxes,
+                            theme,
+                            active_tab_id,
+                            tabs,
+                            pair,
+                            in_space_transition,
+                            cx,
+                        );
+                        continue;
+                    }
                     let kept_row = div()
                         .id(format!("kept-single-row-{row_index}"))
                         .w_full()
@@ -169,7 +190,11 @@ impl Anarc {
                         this.kept_drag_hover_after = false;
                         this.kept_drag_source_id = None;
                         this.kept_section_drag_hovered = false;
-                        this.pin_tab(&drag.tab_id, true);
+                        if drag.is_split_group {
+                            this.pin_split_group(true);
+                        } else {
+                            this.pin_tab(&drag.tab_id, true);
+                        }
                         this.set_kept_group(&drag.tab_id, None);
                         this.move_tab_to_end(&drag.tab_id);
                         cx.notify();
@@ -180,6 +205,7 @@ impl Anarc {
         let kept_section_drag_hover_view = cx.weak_entity();
         div()
             .id("pinned-drop-zone")
+            .debug_selector(|| "pinned-drop-zone".into())
             .w_full()
             .flex()
             .flex_col()
@@ -189,7 +215,11 @@ impl Anarc {
                 this.kept_drag_hover_after = false;
                 this.kept_drag_source_id = None;
                 this.kept_section_drag_hovered = false;
-                this.pin_tab(&drag.tab_id, true);
+                if drag.is_split_group {
+                    this.pin_split_group(true);
+                } else {
+                    this.pin_tab(&drag.tab_id, true);
+                }
                 // Dropping on the section background (rather than a tile)
                 // detaches the tab into its own full-width row.
                 this.set_kept_group(&drag.tab_id, None);

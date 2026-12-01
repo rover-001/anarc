@@ -13,6 +13,7 @@ pub(crate) struct TabDrag {
     pub(crate) tab_id: String,
     pub(crate) favicon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     pub(crate) source_kept: bool,
+    pub(crate) is_split_group: bool,
 }
 
 /// Ghost rendered under the pointer while a tab is dragged. Titles are
@@ -79,6 +80,7 @@ pub(crate) fn section_tab_row(
         tab_id: tab_id.clone(),
         favicon: favicon.clone(),
         source_kept: false,
+        is_split_group: false,
     };
     let app_view = cx.weak_entity();
     let drag_over_view = cx.weak_entity();
@@ -247,6 +249,7 @@ pub(crate) fn kept_tab_box(
         tab_id: tab_id.clone(),
         favicon: favicon.clone(),
         source_kept: true,
+        is_split_group: false,
     };
     let app_view = cx.weak_entity();
     // Zen-style tiles: soft translucent fill, generous rounding, and an
@@ -255,8 +258,10 @@ pub(crate) fn kept_tab_box(
     let tile_hover = visual::tint_rgb(theme.base, theme.surface_hover, 0.58);
     let tile_active = visual::tint_rgb(theme.base, theme.accent, 0.28);
     let drop_hint = visual::tint_rgb(theme.base, theme.accent, 0.55);
+    let debug_id = format!("kept-tab-box-{tab_id}");
     div()
         .id(format!("kept-tab-box-{tab_id}"))
+        .debug_selector(move || debug_id.clone())
         .relative()
         .h(px(visual::TAB_ROW_HEIGHT))
         .when(expand, |el| el.w_full())
@@ -321,6 +326,9 @@ pub(crate) fn kept_tab_box(
                     this.kept_drag_hover_after = false;
                     this.kept_drag_source_id = None;
                     this.kept_section_drag_hovered = false;
+                    if drag.is_split_group {
+                        this.pin_split_group(true);
+                    }
                     this.drop_tab_in_target_section(&drag.tab_id, &before_drop_target, false);
                     cx.notify();
                 })),
@@ -354,6 +362,9 @@ pub(crate) fn kept_tab_box(
                     this.kept_drag_hover_after = false;
                     this.kept_drag_source_id = None;
                     this.kept_section_drag_hovered = false;
+                    if drag.is_split_group {
+                        this.pin_split_group(true);
+                    }
                     this.drop_tab_in_target_section(&drag.tab_id, &after_drop_target, true);
                     cx.notify();
                 })),
@@ -449,6 +460,9 @@ pub(crate) fn kept_drop_slot(
             style.border_color(rgb(theme.accent))
         })
         .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| {
+            if drag.is_split_group {
+                this.pin_split_group(true);
+            }
             this.drop_kept_tab_in_slot(&drag.tab_id, &anchor, group.clone(), after);
             cx.notify();
         }))

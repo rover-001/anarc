@@ -107,6 +107,78 @@ export const summary = query({
       }))
       .sort((a, b) => b.pings - a.pings);
 
+    const browserRows = await ctx.db
+      .query("browser_daily")
+      .withIndex("by_day", (q) => q.gte("day", monthAgo))
+      .collect();
+    let browserPings = 0;
+    let uncleanExitPings = 0;
+    let cefCrashPings = 0;
+    const gpuPings = new Map<number, number>();
+    const startupMs = [0, 0, 0, 0];
+    const sessionMinutes = [0, 0, 0, 0, 0];
+    const daysSinceInstall = [0, 0, 0, 0, 0];
+    const frictionCounts = { shieldToggledOff: 0, authRecovery: 0, downloadFailed: 0, pasteFailed: 0 };
+    for (const row of browserRows) {
+      browserPings += row.pings;
+      uncleanExitPings += row.uncleanExits.slice(1).reduce((s, n) => s + n, 0);
+      cefCrashPings += row.cefCrashes.slice(1).reduce((s, n) => s + n, 0);
+      gpuPings.set(row.gpuBackend, (gpuPings.get(row.gpuBackend) ?? 0) + row.pings);
+      addHistogram(startupMs, row.startupMs);
+      addHistogram(sessionMinutes, row.sessionMinutes);
+      addHistogram(daysSinceInstall, row.daysSinceInstall);
+      frictionCounts.shieldToggledOff += row.friction.shieldToggledOff.slice(1).reduce((s, n) => s + n, 0);
+      frictionCounts.authRecovery += row.friction.authRecovery.slice(1).reduce((s, n) => s + n, 0);
+      frictionCounts.downloadFailed += row.friction.downloadFailed.slice(1).reduce((s, n) => s + n, 0);
+      frictionCounts.pasteFailed += row.friction.pasteFailed.slice(1).reduce((s, n) => s + n, 0);
+    }
+    const gpuSplit = [...gpuPings.entries()]
+      .map(([gpuBackend, pings]) => ({
+        gpuBackend,
+        pings,
+        sharePct: browserPings === 0 ? 0 : Math.round((pings * 10000) / browserPings) / 100,
+      }))
+      .sort((a, b) => b.pings - a.pings);
+
+    const pluginRows = await ctx.db
+      .query("plugin_daily")
+      .withIndex("by_day", (q) => q.gte("day", monthAgo))
+      .collect();
+    const pluginMap = new Map<
+      number,
+      { pings: number; enabledPings: number; invocations: number[]; errors: number[] }
+    >();
+    for (const row of pluginRows) {
+      const entry = pluginMap.get(row.pluginId) ?? {
+        pings: 0,
+        enabledPings: 0,
+        invocations: [0, 0, 0, 0, 0],
+        errors: [0, 0, 0, 0, 0],
+      };
+      entry.pings += row.pings;
+      entry.enabledPings += row.enabledPings;
+      addHistogram(entry.invocations, row.invocations);
+      addHistogram(entry.errors, row.errors);
+      pluginMap.set(row.pluginId, entry);
+    }
+    const plugins = [...pluginMap.entries()]
+      .map(([pluginId, stat]) => {
+        const invokedPings = stat.invocations.slice(1).reduce((s, n) => s + n, 0);
+        const errorPings = stat.errors.slice(1).reduce((s, n) => s + n, 0);
+        return {
+          pluginId,
+          pings: stat.pings,
+          enabledPings: stat.enabledPings,
+          adoptionPct: stat.pings === 0 ? 0 : Math.round((stat.enabledPings * 10000) / stat.pings) / 100,
+          activeUsePct: stat.pings === 0 ? 0 : Math.round((invokedPings * 10000) / stat.pings) / 100,
+          errorPings,
+          errorRatePer1k: ratePer1k(errorPings, stat.pings),
+          invocationsBuckets: stat.invocations,
+          errorsBuckets: stat.errors,
+        };
+      })
+      .sort((a, b) => b.enabledPings - a.enabledPings || b.activeUsePct - a.activeUsePct);
+
     return {
       window: { rangeDays, from: monthAgo, to: today },
       activity: {
@@ -123,6 +195,27 @@ export const summary = query({
         medianSnapshotMsBucket: medianBucket(snapshotMs),
         snapshotMsBuckets: snapshotMs,
       },
+      browser: {
+        pings: browserPings,
+        uncleanExitRatePer1k: ratePer1k(uncleanExitPings, browserPings),
+        cefCrashRatePer1k: ratePer1k(cefCrashPings, browserPings),
+        gpuSplit,
+        medianStartupMsBucket: medianBucket(startupMs),
+        startupMsBuckets: startupMs,
+        medianSessionMinutesBucket: medianBucket(sessionMinutes),
+        sessionMinutesBuckets: sessionMinutes,
+        daysSinceInstallBuckets: daysSinceInstall,
+        friction: {
+          counts: frictionCounts,
+          per1kPings: {
+            shieldToggledOff: ratePer1k(frictionCounts.shieldToggledOff, browserPings),
+            authRecovery: ratePer1k(frictionCounts.authRecovery, browserPings),
+            downloadFailed: ratePer1k(frictionCounts.downloadFailed, browserPings),
+            pasteFailed: ratePer1k(frictionCounts.pasteFailed, browserPings),
+          },
+        },
+      },
+      plugins,
       versionSplit,
       calls,
       errors: {

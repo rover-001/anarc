@@ -699,11 +699,21 @@ cef::wrap_app! {
                         preferences.vulkan_angle,
                         has_nvidia_gpu(),
                     ) {
+                        crate::agent::telemetry::set_gpu_backend(
+                            anarc_telemetry::schema::GpuBackend::VulkanAngle,
+                        );
                         let name = CefString::from("use-angle");
                         let value = CefString::from("vulkan");
                         command_line.append_switch_with_value(Some(&name), Some(&value));
+                    } else {
+                        crate::agent::telemetry::set_gpu_backend(
+                            anarc_telemetry::schema::GpuBackend::GlAngle,
+                        );
                     }
                 } else if gpu_explicitly_disabled() {
+                    crate::agent::telemetry::set_gpu_backend(
+                        anarc_telemetry::schema::GpuBackend::Other,
+                    );
                     for name in [
                         "disable-gpu",
                         "disable-gpu-compositing",

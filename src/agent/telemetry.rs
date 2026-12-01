@@ -2,20 +2,24 @@
 //! enums and durations; no page string ever enters this module.
 
 use anarc_telemetry::config::{ConsentState, TelemetryConfig};
+use anarc_telemetry::counters::plugin_id_from_name;
 use anarc_telemetry::rollup::RollupStore;
-use anarc_telemetry::schema::{Arch as CpuArch, Distro, Ping, SCHEMA_VERSION, ping_json};
+use anarc_telemetry::schema::{Arch as CpuArch, Distro, GpuBackend, Ping, SCHEMA_VERSION, ping_json};
 use anarc_telemetry::sender::{HttpTransport, INGEST_URL, SendGate, send_ping};
 use anarc_telemetry::{Counters, now_day};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 pub struct AgentTelemetry {
     pub counters: Counters,
     last_flush_day: AtomicU64,
     config_path: PathBuf,
     rollup_dir: PathBuf,
+    session_marker_path: PathBuf,
+    session_started: Instant,
 }
 
 impl Default for AgentTelemetry {
@@ -29,12 +33,29 @@ impl Default for AgentTelemetry {
 
 impl AgentTelemetry {
     pub fn with_paths(config_path: PathBuf, rollup_dir: PathBuf) -> Self {
+        let session_marker_path = rollup_dir.join("session.active");
         Self {
             counters: Counters::new(),
             last_flush_day: AtomicU64::new(0),
             config_path,
             rollup_dir,
+            session_marker_path,
+            session_started: Instant::now(),
         }
+    }
+
+    pub fn mark_session_started(&self) {
+        if self.session_marker_path.exists() {
+            self.counters.note_unclean_exit();
+        }
+        if let Some(parent) = self.session_marker_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&self.session_marker_path, b"1");
+    }
+
+    pub fn mark_clean_shutdown(&self) {
+        let _ = std::fs::remove_file(&self.session_marker_path);
     }
 
     /// Builds the exact ping that would be sent next. The consent preview and
@@ -43,6 +64,9 @@ impl AgentTelemetry {
         let config = TelemetryConfig::load_or_create(&self.config_path, day);
         let install_id = config.install_id()?;
         let arch = arch_from_target(std::env::consts::ARCH)?;
+        self.counters
+            .note_session_minutes(self.session_started.elapsed().as_secs() / 60);
+        let days_since_install = day.saturating_sub(config.first_seen_day.unwrap_or(day));
         Some(Ping {
             schema_version: SCHEMA_VERSION,
             app_version: app_version.to_owned(),
@@ -50,6 +74,8 @@ impl AgentTelemetry {
             arch,
             install_id,
             agent: Some(self.counters.stats()),
+            browser: Some(self.counters.browser_stats(days_since_install)),
+            plugins: self.counters.plugin_stats(),
         })
     }
 
@@ -87,6 +113,28 @@ pub(crate) fn telemetry() -> &'static AgentTelemetry {
 
 pub(crate) fn flush_daily(app_version: &str) {
     telemetry().flush_daily(app_version);
+}
+
+pub(crate) fn note_plugin_enabled(id: &str, enabled: bool) {
+    telemetry()
+        .counters
+        .set_plugin_enabled(plugin_id_from_name(id), enabled);
+}
+
+pub(crate) fn note_plugin_invoked(id: &str) {
+    telemetry()
+        .counters
+        .note_plugin_invoked(plugin_id_from_name(id));
+}
+
+pub(crate) fn note_plugin_error(id: &str) {
+    telemetry()
+        .counters
+        .note_plugin_error(plugin_id_from_name(id));
+}
+
+pub(crate) fn set_gpu_backend(backend: GpuBackend) {
+    telemetry().counters.set_gpu_backend(backend);
 }
 
 // Settings > Privacy / first-run consent helpers. No UI code reads or writes

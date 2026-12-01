@@ -736,6 +736,11 @@ impl Anarc {
     /// Enforces the hard cap on simultaneously live CEF browsers before creating a new one.
     pub(crate) fn evict_excess_browsers(&mut self, keep: &[&str], max_live: usize) {
         let evicted = self.engine.discard_excess(keep, max_live);
+        for _ in &evicted {
+            crate::agent::telemetry::telemetry()
+                .counters
+                .note_tab_eviction();
+        }
         self.mark_tabs_discarded(evicted);
     }
     fn mark_tabs_discarded(&mut self, discarded: Vec<String>) {

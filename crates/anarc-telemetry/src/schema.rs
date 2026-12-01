@@ -7,7 +7,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: u8 = 1;
+pub const SCHEMA_VERSION: u8 = 2;
 
 macro_rules! code_enum {
     ($name:ident { $($variant:ident => $code:literal),+ $(,)? }) => {
@@ -74,6 +74,26 @@ code_enum!(ErrorCode {
     Other => 3,
 });
 
+code_enum!(GpuBackend {
+    VulkanAngle => 0,
+    GlAngle => 1,
+    Other => 2,
+});
+
+code_enum!(PluginId {
+    Reader => 0,
+    Import => 1,
+    History => 2,
+    Lifecycle => 3,
+    Shield => 4,
+    Downloads => 5,
+    SplitView => 6,
+    SearchEngines => 7,
+    DiscordPresence => 8,
+    AgentControl => 9,
+    Other => 10,
+});
+
 /// A bucketed number. Band codes are context-specific (see `buckets.rs`);
 /// only the code, never the underlying measurement, leaves the machine.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +135,41 @@ pub struct Ping {
     pub arch: Arch,
     pub install_id: Uuid,
     pub agent: Option<AgentStats>,
+    pub browser: Option<BrowserStats>,
+    pub plugins: Vec<PluginStat>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginStat {
+    pub id: PluginId,
+    pub enabled: bool,
+    pub invocations: Bucket,
+    pub errors: Bucket,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserStats {
+    pub gpu_backend: GpuBackend,
+    pub unclean_exits: Bucket,
+    pub cef_crashes: Bucket,
+    pub days_since_install: Bucket,
+    pub session_minutes: Bucket,
+    pub startup_ms: Bucket,
+    pub tabs_opened: Bucket,
+    pub slow_frames: Bucket,
+    pub tab_evictions: Bucket,
+    pub friction: FrictionCounts,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrictionCounts {
+    pub shield_toggled_off: Bucket,
+    pub auth_recovery: Bucket,
+    pub download_failed: Bucket,
+    pub paste_failed: Bucket,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +235,24 @@ mod tests {
                 errors_by_code: ErrorCounts::default(),
                 plugins_installed: Bucket::new(0),
             }),
+            browser: Some(BrowserStats {
+                gpu_backend: GpuBackend::GlAngle,
+                unclean_exits: Bucket::new(0),
+                cef_crashes: Bucket::new(0),
+                days_since_install: Bucket::new(1),
+                session_minutes: Bucket::new(2),
+                startup_ms: Bucket::new(1),
+                tabs_opened: Bucket::new(2),
+                slow_frames: Bucket::new(0),
+                tab_evictions: Bucket::new(0),
+                friction: FrictionCounts::default(),
+            }),
+            plugins: vec![PluginStat {
+                id: PluginId::SplitView,
+                enabled: true,
+                invocations: Bucket::new(2),
+                errors: Bucket::new(0),
+            }],
         }
     }
 
@@ -220,7 +293,7 @@ mod tests {
         let json = ping_json(&sample_ping()).expect("serialize");
         let value: serde_json::Value = serde_json::from_str(&json).expect("parse");
         let object = value.as_object().expect("object");
-        assert_eq!(object["schema_version"], serde_json::json!(1));
+        assert_eq!(object["schema_version"], serde_json::json!(2));
         assert_eq!(object["distro"], serde_json::json!(0));
         assert_eq!(object["arch"], serde_json::json!(0));
         assert_eq!(object["agent"]["harness"][0], serde_json::json!(0));

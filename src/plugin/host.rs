@@ -74,9 +74,13 @@ impl PluginHost {
         if self.safe_mode {
             return Ok(());
         }
-        let enabled = self
-            .manager
-            .rows(&self.config)
+        let rows = self.manager.rows(&self.config);
+        for row in &rows {
+            if row.descriptor.can_toggle {
+                crate::agent::telemetry::note_plugin_enabled(&row.descriptor.id, row.enabled);
+            }
+        }
+        let enabled = rows
             .into_iter()
             .filter(|row| row.descriptor.can_toggle && row.enabled)
             .map(|row| row.descriptor.id)
@@ -88,8 +92,13 @@ impl PluginHost {
             ) {
                 continue;
             }
-            let plugin = self.create_plugin(&id)?;
-            self.kernel.mount(plugin).map_err(|error| error.0)?;
+            let plugin = self.create_plugin(&id).inspect_err(|_| {
+                crate::agent::telemetry::note_plugin_error(&id);
+            })?;
+            self.kernel.mount(plugin).map_err(|error| {
+                crate::agent::telemetry::note_plugin_error(&id);
+                error.0
+            })?;
             self.manager
                 .set_runtime_status(&id, self.runtime_status(&id));
         }
@@ -166,6 +175,7 @@ impl PluginHost {
             ToggleAction::Enable | ToggleAction::Unchanged => self.runtime_status(id),
         };
         self.manager.set_runtime_status(id, status);
+        crate::agent::telemetry::note_plugin_enabled(id, enabled);
         Ok(())
     }
 

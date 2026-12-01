@@ -1129,6 +1129,7 @@ fn split_with_context_flow_uses_the_clicked_tab_and_selected_target(cx: &mut gpu
         app.add_tab();
         app.tab_context_menu = Some(TabContextMenu {
             tab_id: "tab-1".into(),
+            is_split_group: false,
             showing_split_targets: true,
             x: 8.0 * UI_SCALE,
             y: 8.0 * UI_SCALE,
@@ -2338,4 +2339,157 @@ fn opening_many_tabs_renders_without_crashing(cx: &mut gpui::TestAppContext) {
             win_bounds
         );
     });
+}
+
+#[gpui::test]
+fn split_tabs_can_be_pinned_and_focused_from_kept_section(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    view.update(cx, |app, cx| {
+        app.add_tab();
+        app.active_space_mut().active = Some("tab-1".into());
+        assert!(app.split_tabs("tab-1", "tab-2"));
+        app.pin_tab("tab-2", true);
+        cx.notify();
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    let kept_box = window
+        .debug_bounds("kept-tab-box-tab-2")
+        .expect("pinned split tab should render in kept section");
+    window.simulate_click(kept_box.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+
+    view.read_with(cx, |app, _| {
+        assert!(app.current_split_pair().is_some());
+        assert_eq!(app.focused_pane, 1);
+        assert_eq!(app.active_tab_id(), "tab-2");
+    });
+}
+
+#[gpui::test]
+fn split_tabs_and_group_can_be_dragged_to_pin(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    view.update(cx, |app, cx| {
+        app.add_tab();
+        app.active_space_mut().active = Some("tab-1".into());
+        assert!(app.split_tabs("tab-1", "tab-2"));
+        app.split_group_expanded = true;
+        cx.notify();
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    let member_bounds = window
+        .debug_bounds("split-member-tab-2")
+        .expect("split member row should render");
+    let drop_bounds = window
+        .debug_bounds("pinned-drop-zone")
+        .expect("pinned drop zone should render");
+    window.simulate_mouse_down(
+        member_bounds.center(),
+        gpui_kit::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_move(
+        drop_bounds.center(),
+        Some(gpui_kit::MouseButton::Left),
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        drop_bounds.center(),
+        gpui_kit::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    view.read_with(cx, |app, _| {
+        let tab2 = app
+            .active_space()
+            .tabs
+            .iter()
+            .find(|t| t.id == "tab-2")
+            .unwrap();
+        assert!(tab2.is_pinned(), "split member tab-2 should be pinned after drag-drop");
+        assert!(app.current_split_pair().is_some());
+    });
+    assert!(
+        window.debug_bounds("kept-tab-box-tab-2").is_some(),
+        "pinned split member tab-2 should render in kept section"
+    );
+
+    let group_bounds = window
+        .debug_bounds("split-tab-group")
+        .expect("split group row should render");
+    let drop_bounds = window
+        .debug_bounds("pinned-drop-zone")
+        .expect("pinned drop zone should render");
+    window.simulate_mouse_down(
+        group_bounds.center(),
+        gpui_kit::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_move(
+        drop_bounds.center(),
+        Some(gpui_kit::MouseButton::Left),
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        drop_bounds.center(),
+        gpui_kit::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    view.read_with(cx, |app, _| {
+        let tab1 = app
+            .active_space()
+            .tabs
+            .iter()
+            .find(|t| t.id == "tab-1")
+            .unwrap();
+        let tab2 = app
+            .active_space()
+            .tabs
+            .iter()
+            .find(|t| t.id == "tab-2")
+            .unwrap();
+        assert!(
+            tab1.is_pinned() && tab2.is_pinned(),
+            "dragging split-tab-group should pin every pane in the split"
+        );
+        assert!(app.is_split_group_pinned());
+    });
+    let pinned_bounds = window
+        .debug_bounds("pinned-drop-zone")
+        .expect("pinned drop zone should render");
+    let group_bounds = window
+        .debug_bounds("split-tab-group")
+        .expect("pinned split group should render");
+    assert!(
+        group_bounds.top() >= pinned_bounds.top() && group_bounds.bottom() <= pinned_bounds.bottom(),
+        "pinned split group should render inside the kept/pinned section ({group_bounds:?} vs {pinned_bounds:?})"
+    );
 }

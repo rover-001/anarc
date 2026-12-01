@@ -64,6 +64,38 @@ pub fn bucket_ref_resolve_success(percent: u64) -> Bucket {
     Bucket::new((percent.min(99) / 10) as u8)
 }
 
+/// Days since install: Day 0 · 1-3d · 4-7d · 8-30d · 30d+.
+pub fn bucket_days_since_install(days: u64) -> Bucket {
+    match days {
+        0 => Bucket::new(0),
+        1..=3 => Bucket::new(1),
+        4..=7 => Bucket::new(2),
+        8..=30 => Bucket::new(3),
+        _ => Bucket::new(4),
+    }
+}
+
+/// Session duration in minutes: <2m · 2-9m · 10-29m · 30-119m · 120m+.
+pub fn bucket_session_minutes(minutes: u64) -> Bucket {
+    match minutes {
+        0..=1 => Bucket::new(0),
+        2..=9 => Bucket::new(1),
+        10..=29 => Bucket::new(2),
+        30..=119 => Bucket::new(3),
+        _ => Bucket::new(4),
+    }
+}
+
+/// Startup-to-first-frame latency in ms: <300 · 300-799 · 800-1999 · 2000+.
+pub fn bucket_startup_ms(ms: u64) -> Bucket {
+    match ms {
+        0..=299 => Bucket::new(0),
+        300..=799 => Bucket::new(1),
+        800..=1999 => Bucket::new(2),
+        _ => Bucket::new(3),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

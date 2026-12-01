@@ -137,7 +137,7 @@ mod tests {
 
     fn ping_for_test() -> Ping {
         Ping {
-            schema_version: 1,
+            schema_version: 2,
             app_version: "0.1.0".into(),
             distro: Distro::Arch,
             arch: Arch::X86_64,
@@ -154,6 +154,8 @@ mod tests {
                 errors_by_code: Default::default(),
                 plugins_installed: crate::schema::Bucket::new(0),
             }),
+            browser: None,
+            plugins: Vec::new(),
         }
     }
 

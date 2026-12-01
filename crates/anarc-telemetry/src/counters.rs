@@ -4,10 +4,17 @@
 //! (URL, title, DOM text, ref label, prompt or agent output) can be passed in.
 //! Only bucketed aggregates are exposed via `stats()`.
 
-use crate::buckets::{bucket_count, bucket_element_count, bucket_ref_resolve_success};
-use crate::buckets::{bucket_snapshot_ms, bucket_token_ratio};
-use crate::schema::{ActionCounts, ActionKind, AgentStats, ErrorCode, ErrorCounts, Harness};
+use crate::buckets::{
+    bucket_count, bucket_days_since_install, bucket_element_count, bucket_ref_resolve_success,
+    bucket_session_minutes, bucket_snapshot_ms, bucket_startup_ms, bucket_token_ratio,
+};
+use crate::schema::{
+    ActionCounts, ActionKind, AgentStats, BrowserStats, ErrorCode, ErrorCounts, FrictionCounts,
+    GpuBackend, Harness, PluginId, PluginStat,
+};
 use std::sync::Mutex;
+
+const PLUGIN_SLOTS: usize = 11;
 
 #[derive(Default)]
 struct RawCounts {
@@ -24,6 +31,22 @@ struct RawCounts {
     ref_successes: u64,
     errors: [u64; 4],
     plugins_installed: u64,
+    gpu_backend: Option<GpuBackend>,
+    unclean_exits: u64,
+    cef_crashes: u64,
+    session_minutes: u64,
+    startup_ms: u64,
+    tabs_opened: u64,
+    slow_frames: u64,
+    tab_evictions: u64,
+    shield_toggled_off: u64,
+    auth_recovery: u64,
+    download_failed: u64,
+    paste_failed: u64,
+    plugin_seen: [bool; PLUGIN_SLOTS],
+    plugin_enabled: [bool; PLUGIN_SLOTS],
+    plugin_invocations: [u64; PLUGIN_SLOTS],
+    plugin_errors: [u64; PLUGIN_SLOTS],
 }
 
 fn action_index(kind: ActionKind) -> usize {
@@ -32,6 +55,29 @@ fn action_index(kind: ActionKind) -> usize {
 
 fn error_index(code: ErrorCode) -> usize {
     u8::from(code) as usize
+}
+
+fn plugin_index(id: PluginId) -> usize {
+    u8::from(id) as usize
+}
+
+/// Maps a plugin identifier string to a fixed `PluginId` enum code.
+/// Unknown/third-party IDs map to `PluginId::Other` so no plugin name string
+/// ever leaves the machine.
+pub fn plugin_id_from_name(id: &str) -> PluginId {
+    match id {
+        "lumen.reader" => PluginId::Reader,
+        "lumen.import" => PluginId::Import,
+        "lumen.history" => PluginId::History,
+        "lumen.lifecycle" => PluginId::Lifecycle,
+        "lumen.shield" => PluginId::Shield,
+        "lumen.downloads" => PluginId::Downloads,
+        "lumen.split-view" => PluginId::SplitView,
+        "lumen.search-engines" => PluginId::SearchEngines,
+        "anarc.discord-presence" => PluginId::DiscordPresence,
+        "anarc.agent-control" => PluginId::AgentControl,
+        _ => PluginId::Other,
+    }
 }
 
 /// Maps a fixed agent-control tool name (from `AgentRequest::op`) to the
@@ -130,6 +176,151 @@ impl Counters {
         if let Ok(mut raw) = self.raw.lock() {
             raw.plugins_installed = count;
         }
+    }
+
+    pub fn set_gpu_backend(&self, backend: GpuBackend) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.gpu_backend = Some(backend);
+        }
+    }
+
+    pub fn note_unclean_exit(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.unclean_exits = raw.unclean_exits.saturating_add(1);
+        }
+    }
+
+    pub fn note_cef_crash(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.cef_crashes = raw.cef_crashes.saturating_add(1);
+        }
+    }
+
+    pub fn set_startup_ms(&self, ms: u64) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.startup_ms = raw.startup_ms.max(ms);
+        }
+    }
+
+    pub fn note_session_minutes(&self, minutes: u64) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.session_minutes = raw.session_minutes.max(minutes);
+        }
+    }
+
+    pub fn note_tab_opened(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.tabs_opened = raw.tabs_opened.saturating_add(1);
+        }
+    }
+
+    pub fn note_slow_frame(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.slow_frames = raw.slow_frames.saturating_add(1);
+        }
+    }
+
+    pub fn note_tab_eviction(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.tab_evictions = raw.tab_evictions.saturating_add(1);
+        }
+    }
+
+    pub fn note_shield_toggled_off(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.shield_toggled_off = raw.shield_toggled_off.saturating_add(1);
+        }
+    }
+
+    pub fn note_auth_recovery(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.auth_recovery = raw.auth_recovery.saturating_add(1);
+        }
+    }
+
+    pub fn note_download_failed(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.download_failed = raw.download_failed.saturating_add(1);
+        }
+    }
+
+    pub fn note_paste_failed(&self) {
+        if let Ok(mut raw) = self.raw.lock() {
+            raw.paste_failed = raw.paste_failed.saturating_add(1);
+        }
+    }
+
+    pub fn set_plugin_enabled(&self, id: PluginId, enabled: bool) {
+        if let Ok(mut raw) = self.raw.lock() {
+            let idx = plugin_index(id);
+            if idx < PLUGIN_SLOTS {
+                raw.plugin_seen[idx] = true;
+                raw.plugin_enabled[idx] = enabled;
+            }
+        }
+    }
+
+    pub fn note_plugin_invoked(&self, id: PluginId) {
+        if let Ok(mut raw) = self.raw.lock() {
+            let idx = plugin_index(id);
+            if idx < PLUGIN_SLOTS {
+                raw.plugin_seen[idx] = true;
+                raw.plugin_invocations[idx] = raw.plugin_invocations[idx].saturating_add(1);
+            }
+        }
+    }
+
+    pub fn note_plugin_error(&self, id: PluginId) {
+        if let Ok(mut raw) = self.raw.lock() {
+            let idx = plugin_index(id);
+            if idx < PLUGIN_SLOTS {
+                raw.plugin_seen[idx] = true;
+                raw.plugin_errors[idx] = raw.plugin_errors[idx].saturating_add(1);
+            }
+        }
+    }
+
+    pub fn browser_stats(&self, days_since_install: u64) -> BrowserStats {
+        let raw = self
+            .raw
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        BrowserStats {
+            gpu_backend: raw.gpu_backend.unwrap_or(GpuBackend::Other),
+            unclean_exits: bucket_count(raw.unclean_exits),
+            cef_crashes: bucket_count(raw.cef_crashes),
+            days_since_install: bucket_days_since_install(days_since_install),
+            session_minutes: bucket_session_minutes(raw.session_minutes),
+            startup_ms: bucket_startup_ms(raw.startup_ms),
+            tabs_opened: bucket_count(raw.tabs_opened),
+            slow_frames: bucket_count(raw.slow_frames),
+            tab_evictions: bucket_count(raw.tab_evictions),
+            friction: FrictionCounts {
+                shield_toggled_off: bucket_count(raw.shield_toggled_off),
+                auth_recovery: bucket_count(raw.auth_recovery),
+                download_failed: bucket_count(raw.download_failed),
+                paste_failed: bucket_count(raw.paste_failed),
+            },
+        }
+    }
+
+    pub fn plugin_stats(&self) -> Vec<PluginStat> {
+        let raw = self
+            .raw
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (0..PLUGIN_SLOTS)
+            .filter(|&idx| raw.plugin_seen[idx])
+            .filter_map(|idx| {
+                let id = PluginId::try_from(idx as u8).ok()?;
+                Some(PluginStat {
+                    id,
+                    enabled: raw.plugin_enabled[idx],
+                    invocations: bucket_count(raw.plugin_invocations[idx]),
+                    errors: bucket_count(raw.plugin_errors[idx]),
+                })
+            })
+            .collect()
     }
 
     pub fn stats(&self) -> AgentStats {

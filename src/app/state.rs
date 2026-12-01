@@ -84,6 +84,7 @@ pub(super) struct ThemeEditor {
 #[derive(Clone)]
 pub(super) struct TabContextMenu {
     pub(super) tab_id: String,
+    pub(super) is_split_group: bool,
     pub(super) showing_split_targets: bool,
     pub(super) x: f32,
     pub(super) y: f32,

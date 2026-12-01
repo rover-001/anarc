@@ -185,7 +185,14 @@ impl Anarc {
                 theme,
                 cx,
             ))
-            .child(self.render_kept_section(theme, active_tab_id, tabs, stored_split_pair, cx));
+            .child(self.render_kept_section(
+                theme,
+                active_tab_id,
+                tabs,
+                stored_split_pair,
+                in_space_transition,
+                cx,
+            ));
 
         let mut scroll_body = div()
             .id("sidebar-scroll-area")
@@ -199,7 +206,9 @@ impl Anarc {
             .track_scroll(&self.sidebar_scroll)
             .child(self.render_folders_section(theme, active_tab_id, tabs, stored_split_pair, cx));
 
-        if let Some(pair) = stored_split_pair {
+        if let Some(pair) = stored_split_pair
+            && !self.is_split_group_pinned()
+        {
             scroll_body = self.render_split_group_section(
                 scroll_body,
                 theme,

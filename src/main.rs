@@ -69,9 +69,11 @@ fn main() {
     if let Some(code) = engine::execute_subprocess() {
         std::process::exit(code);
     }
+    let startup_started = std::time::Instant::now();
+    agent::telemetry::telemetry().mark_session_started();
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx| {
+        .run(move |cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(ui::motion::reduced_motion());
             let bounds = Bounds::centered(None, size(px(1200.0), px(760.0)), cx);
@@ -98,11 +100,16 @@ fn main() {
                 cx,
                 |window, cx| {
                     window.set_window_title("Anarc");
-                    cx.new(|cx| app::Anarc::new(window, cx))
+                    let view = cx.new(|cx| app::Anarc::new(window, cx));
+                    agent::telemetry::telemetry()
+                        .counters
+                        .set_startup_ms(startup_started.elapsed().as_millis() as u64);
+                    view
                 },
             )
             .expect("open Anarc window");
         });
+    agent::telemetry::telemetry().mark_clean_shutdown();
 }
 
 fn handle_import_cli() -> bool {

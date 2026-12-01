@@ -68,4 +68,38 @@ export default defineSchema({
   })
     .index("by_install", ["installId"])
     .index("by_last_seen", ["lastSeen"]),
+
+  browser_daily: defineTable({
+    day: v.string(),
+    version: v.string(),
+    gpuBackend: v.number(), // 0=vulkan_angle, 1=gl_angle, 2=other
+    pings: v.number(),
+    uncleanExits: histogram, // length 5
+    cefCrashes: histogram, // length 5
+    daysSinceInstall: histogram, // length 5
+    sessionMinutes: histogram, // length 5
+    startupMs: histogram, // length 4
+    tabsOpened: histogram, // length 5
+    slowFrames: histogram, // length 5
+    tabEvictions: histogram, // length 5
+    friction: v.object({
+      shieldToggledOff: histogram, // length 5
+      authRecovery: histogram, // length 5
+      downloadFailed: histogram, // length 5
+      pasteFailed: histogram, // length 5
+    }),
+  })
+    .index("by_day_version_gpu", ["day", "version", "gpuBackend"])
+    .index("by_day", ["day"]),
+
+  plugin_daily: defineTable({
+    day: v.string(),
+    pluginId: v.number(), // enum code 0..10
+    pings: v.number(),
+    enabledPings: v.number(),
+    invocations: histogram, // length 5
+    errors: histogram, // length 5
+  })
+    .index("by_day_plugin", ["day", "pluginId"])
+    .index("by_day", ["day"]),
 });

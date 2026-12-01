@@ -185,7 +185,8 @@ impl Render for Anarc {
                                                                      .map(|t| t.pinned_url.as_deref().unwrap_or(&t.url).to_string());
                                                                  if let Some(target) = target_url
                                                                      && !target.is_empty() && target != url && !target.contains("workspace.google.com") {
-                                                                         this.pending_auth_recovery.insert(
+                                                                         crate::agent::telemetry::telemetry().counters.note_auth_recovery();
+                                                                        this.pending_auth_recovery.insert(
                                                                              tab_id.to_string(),
                                                                              (target, std::time::Instant::now() + std::time::Duration::from_millis(250)),
                                                                          );
