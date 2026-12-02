@@ -155,6 +155,10 @@ pub(crate) fn handle_agent_request(
                 | AgentRequest::SetValue { .. }
                 | AgentRequest::WaitFor { .. }
         )
+        && !agent_state
+            .lock()
+            .map(|s| s.registries.contains_key(target))
+            .unwrap_or(false)
     {
         let ready_check = "(() => document.readyState)()";
         if let Ok(Ok(state_str)) = app.engine.evaluate(target, ready_check).recv_blocking()
@@ -434,38 +438,45 @@ pub(crate) fn handle_agent_request(
         AgentRequest::Find { tab_id, query } => {
             let target_tab = tab_id.unwrap_or_default();
 
-            // Always re-index against the LIVE DOM. Typing, async renders and
-            // SPA swaps mutate flags/names (e.g. a Send button becoming
-            // enabled); searching a stale registry returned old refs/flags.
-            // This also hydrates a freshly woken tab with no registry yet.
+            // Always re-index against the LIVE DOM on a background worker so we
+            // never block the GPUI thread while searching.
             let script = build_see_call_script("view");
-            if let Ok(Ok(raw_json)) = app.engine.evaluate(&target_tab, &script).recv_blocking()
-                && let Ok(raw_index) = serde_json::from_str::<RawIndex>(&raw_json)
-                && let Ok(mut guard) = agent_state.lock()
-            {
-                guard
-                    .registries
-                    .entry(target_tab.clone())
-                    .or_default()
-                    .update_from_raw(raw_index);
-            }
+            let eval_rx = app.engine.evaluate(&target_tab, &script);
+            let state_arc = agent_state.clone();
+            std::thread::Builder::new()
+                .name("anarc-find-worker".into())
+                .spawn(move || {
+                    if let Ok(Ok(raw_json)) =
+                        futures_lite::future::block_on(async { eval_rx.recv().await })
+                        && let Ok(raw_index) = serde_json::from_str::<RawIndex>(&raw_json)
+                        && let Ok(mut guard) = state_arc.lock()
+                    {
+                        guard
+                            .registries
+                            .entry(target_tab.clone())
+                            .or_default()
+                            .update_from_raw(raw_index);
+                    }
 
-            let guard = match agent_state.lock() {
-                Ok(g) => g,
-                Err(_) => {
-                    note_error(ErrorCode::Other);
-                    let _ = resp_tx.try_send(AgentResponse::err("state unavailable. use: status"));
-                    return;
-                }
-            };
+                    let guard = match state_arc.lock() {
+                        Ok(g) => g,
+                        Err(_) => {
+                            note_error(ErrorCode::Other);
+                            let _ = resp_tx
+                                .try_send(AgentResponse::err("state unavailable. use: status"));
+                            return;
+                        }
+                    };
 
-            if let Some(registry) = guard.registries.get(&target_tab) {
-                let results = execute_find(registry, &query);
-                let _ = resp_tx.try_send(AgentResponse::success(results));
-            } else {
-                note_error(ErrorCode::NotFound);
-                let _ = resp_tx.try_send(AgentResponse::err("index missing. use: see"));
-            }
+                    if let Some(registry) = guard.registries.get(&target_tab) {
+                        let results = execute_find(registry, &query);
+                        let _ = resp_tx.try_send(AgentResponse::success(results));
+                    } else {
+                        note_error(ErrorCode::NotFound);
+                        let _ = resp_tx.try_send(AgentResponse::err("index missing. use: see"));
+                    }
+                })
+                .ok();
         }
         AgentRequest::Do {
             tab_id, delay_ms, ..
