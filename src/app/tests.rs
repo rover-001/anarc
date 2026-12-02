@@ -156,6 +156,7 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         folder_context_menu: None,
         folder_menu_transition: OverlayTransition::default(),
         web_context_menu: None,
+        pending_web_context_menu_pos: None,
         folder_modal: None,
         split_group_expanded: false,
         added_tab: None,
@@ -2642,4 +2643,71 @@ fn split_tabs_and_group_can_be_dragged_to_pin(cx: &mut gpui::TestAppContext) {
             && group_bounds.bottom() <= pinned_bounds.bottom(),
         "pinned split group should render inside the kept/pinned section ({group_bounds:?} vs {pinned_bounds:?})"
     );
+}
+
+#[gpui::test]
+fn web_context_menu_copy_items_fire_before_backdrop_dismiss(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+
+    view.update(cx, |app, cx| {
+        app.open_web_context_menu(
+            "tab-1".to_string(),
+            120.0,
+            120.0,
+            None,
+            Some("https://example.com/pin".to_string()),
+            Some("https://example.com/cat.png".to_string()),
+        );
+        cx.notify();
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    let addr_bounds = window
+        .debug_bounds("ctx-web-copy-image-addr")
+        .expect("Copy image address menu item should render");
+    window.simulate_click(addr_bounds.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+
+    let clip = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(clip.as_deref(), Some("https://example.com/cat.png"));
+    view.read_with(cx, |app, _| {
+        assert!(app.web_context_menu.is_none());
+    });
+
+    view.update(cx, |app, cx| {
+        app.open_web_context_menu(
+            "tab-1".to_string(),
+            120.0,
+            120.0,
+            None,
+            Some("https://example.com/link-only".to_string()),
+            None,
+        );
+        cx.notify();
+    });
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    let copy_bounds = window
+        .debug_bounds("ctx-web-copy")
+        .expect("Copy menu item should render");
+    window.simulate_click(copy_bounds.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+
+    let clip = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(clip.as_deref(), Some("https://example.com/link-only"));
+    view.read_with(cx, |app, _| {
+        assert!(app.web_context_menu.is_none());
+    });
 }

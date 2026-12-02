@@ -59,6 +59,9 @@ fn main() {
     }
     #[cfg(target_os = "linux")]
     if std::env::var_os("DISPLAY").is_some() {
+        // Capture Wayland display vars before removing them so the clipboard
+        // bridge can still use wl-copy for clipboard writes.
+        let _ = crate::engine::clipboard::init_display_env();
         // GPUI prefers Wayland when both display variables are set. CEF's
         // windowed Linux child browser needs an X11/XWayland parent instead.
         unsafe {

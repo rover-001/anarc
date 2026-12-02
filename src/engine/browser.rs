@@ -74,8 +74,12 @@ impl Engine {
                 self.shield.clone(),
                 id.to_owned(),
             );
-            let context_menu_handler =
-                LumenContextMenuHandler::new(shared.clone(), self.events.clone());
+            let context_menu_handler = LumenContextMenuHandler::new(
+                shared.clone(),
+                id.to_owned(),
+                self.ui_update_wake.clone(),
+                self.events.clone(),
+            );
             let request_handler = LumenRequestHandler::new(
                 self.shield.clone(),
                 id.to_owned(),

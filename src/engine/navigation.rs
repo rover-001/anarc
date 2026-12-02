@@ -41,6 +41,9 @@ impl Engine {
                     || events.live_share_switch_space.is_some()
                     || !events.fullscreen.is_empty()
                     || !events.created.is_empty()
+                    || !events.context_menus.is_empty()
+                    || !events.context_menu_images.is_empty()
+                    || !events.clipboard_images.is_empty()
                     || events.downloads_dirty
             })
     }
@@ -84,6 +87,24 @@ impl Engine {
         self.events
             .lock()
             .map(|mut events| std::mem::take(&mut events.popups))
+            .unwrap_or_default()
+    }
+    pub fn take_context_menus(&self) -> Vec<ContextMenuRequest> {
+        self.events
+            .lock()
+            .map(|mut events| std::mem::take(&mut events.context_menus))
+            .unwrap_or_default()
+    }
+    pub fn take_context_menu_images(&self) -> Vec<(String, String)> {
+        self.events
+            .lock()
+            .map(|mut events| std::mem::take(&mut events.context_menu_images))
+            .unwrap_or_default()
+    }
+    pub fn take_clipboard_images(&self) -> Vec<crate::engine::clipboard::ClipboardImage> {
+        self.events
+            .lock()
+            .map(|mut events| std::mem::take(&mut events.clipboard_images))
             .unwrap_or_default()
     }
     pub fn take_close_requests(&self) -> Vec<String> {
@@ -336,6 +357,57 @@ impl Engine {
                 .or_else(|| entry.browser.main_frame())
         }) {
             frame.copy();
+        }
+    }
+    /// Copies an image (by URL) into the system and app clipboards.
+    /// Uses CEF's `download_image` for network/data URLs so session cookies and
+    /// cache are preserved, and a page-context `fetch` fallback for `blob:` URLs.
+    pub fn copy_image(&self, id: &str, image_url: &str) {
+        if image_url.is_empty() {
+            return;
+        }
+        if image_url.starts_with("blob:") {
+            let url_json = serde_json::to_string(image_url).unwrap_or_default();
+            let script = format!(
+                r#"(function(url) {{
+                    fetch(url).then(function(r) {{ return r.blob(); }}).then(function(blob) {{
+                        var reader = new FileReader();
+                        reader.onloadend = function() {{
+                            if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {{
+                                console.log('[ANARC_CB_COPY_IMAGE]' + reader.result);
+                            }}
+                        }};
+                        reader.readAsDataURL(blob);
+                    }}).catch(function() {{}});
+                }})({url_json});"#
+            );
+            self.execute_script(id, &script);
+            return;
+        }
+        let Some(entry) = self.browsers.get(id) else {
+            return;
+        };
+        let browser = entry.browser.clone();
+        let Some(host) = browser.host() else {
+            return;
+        };
+        if cef::currently_on(cef::ThreadId::UI) != 0 {
+            let mut callback = callbacks::LumenCopyImageCallback::new(
+                browser,
+                image_url.to_string(),
+                self.events.clone(),
+                self.ui_update_wake.clone(),
+            );
+            host.download_image(Some(&CefString::from(image_url)), 0, 0, 0, Some(&mut callback));
+        } else {
+            let mut task = callbacks::CopyImageTask::new(
+                browser,
+                host,
+                image_url.to_string(),
+                self.events.clone(),
+                self.ui_update_wake.clone(),
+            );
+            let _ = cef::post_task(cef::ThreadId::UI, Some(&mut task));
         }
     }
     pub fn paste(&self, id: &str) {

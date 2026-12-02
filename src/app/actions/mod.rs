@@ -389,6 +389,7 @@ impl Anarc {
             tab_context_menu: None,
             tab_menu_transition: OverlayTransition::default(),
             web_context_menu: None,
+            pending_web_context_menu_pos: None,
             folder_context_menu: None,
             folder_menu_transition: OverlayTransition::default(),
             folder_modal: None,
@@ -472,15 +473,21 @@ impl Anarc {
         tab_id: String,
         x: f32,
         y: f32,
-        download_url: Option<String>,
+        selection_text: Option<String>,
+        link_url: Option<String>,
+        image_url: Option<String>,
     ) {
         self.tab_context_menu = None;
         self.folder_context_menu = None;
         self.space_context_menu = None;
+        let download_url = link_url.clone().or_else(|| image_url.clone());
         self.web_context_menu = Some(super::state::WebContextMenu {
             tab_id,
             x,
             y,
+            selection_text,
+            link_url,
+            image_url,
             download_url,
         });
     }

@@ -97,6 +97,7 @@ cef::wrap_load_handler! {
             _http_status_code: i32,
         ) {
             let Some(frame) = frame else { return; };
+            inject_clipboard_script(frame);
             if frame.is_main() == 0 { return; }
             if let Some(browser) = browser
                 && let Some(host) = browser.host()
@@ -161,14 +162,19 @@ cef::wrap_load_handler! {
 fn inject_clipboard_script(frame: &Frame) {
     let script = r#"
         (function() {
-            if (window.__anarc_cb_init) return;
-            window.__anarc_cb_init = true;
+            const anarcLog = window.__anarc_log || (window.__anarc_log = console.log.bind(console));
             try {
-                const style = document.createElement('style');
-                style.id = '__anarc_overscroll_fix';
-                style.textContent = 'html, body { overscroll-behavior: none !important; }';
-                (document.head || document.documentElement).appendChild(style);
+                if (!document.getElementById('__anarc_overscroll_fix')) {
+                    const parent = document.head || document.documentElement;
+                    if (parent) {
+                        const style = document.createElement('style');
+                        style.id = '__anarc_overscroll_fix';
+                        style.textContent = 'html, body { overscroll-behavior: none !important; }';
+                        parent.appendChild(style);
+                    }
+                }
             } catch (_) {}
+            if (window.__anarc_cb_init) return;
             try {
                 function focusedElementIsEditable() {
                     let el = document.activeElement;
@@ -181,24 +187,24 @@ fn inject_clipboard_script(frame: &Frame) {
                     );
                 }
                 function reportEditableFocus() {
-                    console.log('[ANARC_CB_EDITABLE]' + (focusedElementIsEditable() ? '1' : '0'));
+                    anarcLog('[ANARC_CB_EDITABLE]' + (focusedElementIsEditable() ? '1' : '0'));
                 }
                 window.addEventListener('focusin', reportEditableFocus, true);
                 window.addEventListener('focusout', function() {
                     setTimeout(reportEditableFocus, 0);
                 }, true);
                 reportEditableFocus();
-            } catch (_) {}
-            try {
+
                 function getSelectedText() {
                     try {
                         let text = window.getSelection ? window.getSelection().toString() : '';
                         if (text) return text;
                         let el = document.activeElement;
-                        while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-                            el = el.shadowRoot.activeElement;
-                        }
-                        if (el) {
+                        while (el) {
+                            if (el.shadowRoot && el.shadowRoot.activeElement) {
+                                el = el.shadowRoot.activeElement;
+                                continue;
+                            }
                             if ('selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
                                 const start = Math.min(el.selectionStart, el.selectionEnd);
                                 const end = Math.max(el.selectionStart, el.selectionEnd);
@@ -208,6 +214,7 @@ fn inject_clipboard_script(frame: &Frame) {
                                 const ifr = el.contentDocument.getSelection().toString();
                                 if (ifr) return ifr;
                             }
+                            break;
                         }
                         return '';
                     } catch (_) {
@@ -220,7 +227,7 @@ fn inject_clipboard_script(frame: &Frame) {
                     navigator.clipboard.writeText = async function(text) {
                         try {
                             if (typeof text === 'string' && text.length > 0) {
-                                console.log("[ANARC_CB_COPY]" + encodeURIComponent(text));
+                                anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(text));
                             }
                         } catch (_) {}
                         try {
@@ -231,7 +238,60 @@ fn inject_clipboard_script(frame: &Frame) {
                     };
                 }
 
-                function onCopyHandler(e) {
+                if (navigator.clipboard && navigator.clipboard.write) {
+                    const origWrite = navigator.clipboard.write.bind(navigator.clipboard);
+                    navigator.clipboard.write = async function(items) {
+                        try {
+                            if (Array.isArray(items)) {
+                                for (const item of items) {
+                                    if (!item || !Array.isArray(item.types)) continue;
+                                    const imgType = item.types.find((t) => t.startsWith('image/') && !t.includes('svg'));
+                                    if (imgType) {
+                                        item.getType(imgType).then((blob) => {
+                                            const reader = new FileReader();
+                                            reader.onloadend = function() {
+                                                if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+                                                    anarcLog("[ANARC_CB_COPY_IMAGE]" + reader.result);
+                                                }
+                                            };
+                                            reader.readAsDataURL(blob);
+                                        }).catch(() => {});
+                                    } else if (item.types.includes('text/plain')) {
+                                        item.getType('text/plain').then((blob) => blob.text()).then((text) => {
+                                            if (typeof text === 'string' && text.length > 0) {
+                                                anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(text));
+                                            }
+                                        }).catch(() => {});
+                                    }
+                                }
+                            }
+                        } catch (_) {}
+                        try {
+                            return await origWrite(items);
+                        } catch (err) {
+                            return Promise.resolve();
+                        }
+                    };
+                }
+
+                let activeCopyDepth = 0;
+                if (typeof DataTransfer !== 'undefined' && DataTransfer.prototype && DataTransfer.prototype.setData) {
+                    const origSetData = DataTransfer.prototype.setData;
+                    DataTransfer.prototype.setData = function(format, data) {
+                        try {
+                            if (activeCopyDepth > 0 && typeof format === 'string' && format.toLowerCase().startsWith('text/plain') && typeof data === 'string' && data.length > 0) {
+                                anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(data));
+                            }
+                        } catch (_) {}
+                        return origSetData.apply(this, arguments);
+                    };
+                }
+
+                function onCopyCapture(e) {
+                    activeCopyDepth++;
+                    setTimeout(function() {
+                        activeCopyDepth = Math.max(0, activeCopyDepth - 1);
+                    }, 0);
                     let text = '';
                     if (e && e.clipboardData) {
                         try {
@@ -242,27 +302,35 @@ fn inject_clipboard_script(frame: &Frame) {
                         text = getSelectedText();
                     }
                     if (text) {
-                        console.log("[ANARC_CB_COPY]" + encodeURIComponent(text));
+                        anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(text));
                     }
-                    setTimeout(function() {
-                        try {
-                            let late = getSelectedText();
-                            if (late && late !== text) {
-                                console.log("[ANARC_CB_COPY]" + encodeURIComponent(late));
-                            }
-                        } catch (_) {}
-                    }, 0);
                 }
 
-                window.addEventListener('copy', onCopyHandler, true);
-                document.addEventListener('copy', onCopyHandler, true);
+                function onCopyBubble(e) {
+                    try {
+                        let text = '';
+                        if (e && e.clipboardData) {
+                            try {
+                                text = e.clipboardData.getData('text/plain');
+                            } catch (_) {}
+                        }
+                        if (text) {
+                            anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(text));
+                        }
+                    } catch (_) {}
+                }
+
+                window.addEventListener('copy', onCopyCapture, true);
+                document.addEventListener('copy', onCopyCapture, true);
+                document.addEventListener('copy', onCopyBubble, false);
+                window.addEventListener('copy', onCopyBubble, false);
 
                 function onMouseUpHandler() {
                     setTimeout(function() {
                         try {
                             let text = getSelectedText();
                             if (text && text.trim().length > 0) {
-                                console.log("[ANARC_CB_PRIMARY]" + encodeURIComponent(text));
+                                anarcLog("[ANARC_CB_PRIMARY]" + encodeURIComponent(text));
                             }
                         } catch (_) {}
                     }, 10);
@@ -270,6 +338,7 @@ fn inject_clipboard_script(frame: &Frame) {
 
                 window.addEventListener('mouseup', onMouseUpHandler, true);
                 document.addEventListener('mouseup', onMouseUpHandler, true);
+                window.__anarc_cb_init = true;
             } catch (_) {}
         })();
     "#;
@@ -455,6 +524,8 @@ cef::wrap_request_handler! {
 cef::wrap_context_menu_handler! {
     pub(super) struct LumenContextMenuHandler {
         shared: Arc<Mutex<BrowserSharedState>>,
+        tab_id: String,
+        ui_update_wake: async_channel::Sender<()>,
         events: Arc<Mutex<EngineEvents>>,
     }
 
@@ -462,7 +533,7 @@ cef::wrap_context_menu_handler! {
         fn on_before_context_menu(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
@@ -475,9 +546,9 @@ cef::wrap_context_menu_handler! {
                     String::new()
                 };
                 let download_url = if !link_url.is_empty() {
-                    Some(link_url)
+                    Some(link_url.clone())
                 } else if !image_url.is_empty() {
-                    Some(image_url)
+                    Some(image_url.clone())
                 } else {
                     None
                 };
@@ -493,6 +564,75 @@ cef::wrap_context_menu_handler! {
                     crate::engine::clipboard::write_system_clipboard(&selection);
                     crate::engine::clipboard::write_primary_clipboard(&selection);
                 }
+                let x = params.xcoord();
+                let y = params.ycoord();
+                if let Ok(mut events) = self.events.lock() {
+                    events.context_menus.push(super::ContextMenuRequest {
+                        tab_id: self.tab_id.clone(),
+                        x,
+                        y,
+                        selection_text: (!selection.is_empty()).then_some(selection),
+                        link_url: (!link_url.is_empty()).then_some(link_url),
+                        image_url: (!image_url.is_empty()).then_some(image_url.clone()),
+                    });
+                }
+                let _ = self.ui_update_wake.try_send(());
+
+                // Fallback hit-test for sites (e.g. Pinterest) that place a
+                // transparent overlay element on top of an <img>.
+                if image_url.is_empty()
+                    && let Some(frame) = frame
+                {
+                    let script = format!(
+                        r#"(function(x, y) {{
+                            try {{
+                                const anarcLog = window.__anarc_log || console.log.bind(console);
+                                function inspectElements(doc, px, py, depth) {{
+                                    if (!doc || depth > 4 || !doc.elementsFromPoint) return null;
+                                    const els = doc.elementsFromPoint(px, py);
+                                    for (const el of els) {{
+                                        if (el.tagName === 'IMG' && (el.currentSrc || el.src)) {{
+                                            return el.currentSrc || el.src;
+                                        }}
+                                        if (el.tagName === 'CANVAS') {{
+                                            try {{ return el.toDataURL('image/png'); }} catch (_) {{}}
+                                        }}
+                                        const bg = getComputedStyle(el).backgroundImage;
+                                        if (bg && bg.indexOf('url(') !== -1) {{
+                                            const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+                                            if (m && m[1] && !m[1].startsWith('data:image/svg')) {{
+                                                try {{
+                                                    return new URL(m[1], doc.baseURI || location.href).href;
+                                                }} catch (_) {{
+                                                    return m[1];
+                                                }}
+                                            }}
+                                        }}
+                                        if (el.shadowRoot && el.shadowRoot.elementsFromPoint) {{
+                                            const hit = inspectElements(el.shadowRoot, px, py, depth + 1);
+                                            if (hit) return hit;
+                                        }}
+                                        if (el.tagName === 'IFRAME') {{
+                                            try {{
+                                                if (el.contentDocument) {{
+                                                    const r = el.getBoundingClientRect();
+                                                    const hit = inspectElements(el.contentDocument, px - r.left, py - r.top, depth + 1);
+                                                    if (hit) return hit;
+                                                }}
+                                            }} catch (_) {{}}
+                                        }}
+                                    }}
+                                    return null;
+                                }}
+                                const found = inspectElements(document, x, y, 0);
+                                if (found) {{
+                                    anarcLog('[ANARC_CB_CTX_IMAGE]' + encodeURIComponent(found));
+                                }}
+                            }} catch (_) {{}}
+                        }})({x}, {y});"#
+                    );
+                    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 1);
+                }
             }
             if let Ok(mut events) = self.events.lock() {
                 events.plugin_events.push((
@@ -500,9 +640,200 @@ cef::wrap_context_menu_handler! {
                     "page".to_string(),
                 ));
             }
-            // CEF's OSR menu paints use PET_POPUP, which this client intentionally ignores.
+            // CEF OSR without a native window handle cancels its default menu,
+            // so we clear `model` and render Anarc's context menu overlay instead.
             if let Some(model) = model {
                 model.clear();
+            }
+        }
+    }
+}
+
+cef::wrap_task! {
+    pub(super) struct CopyImageTask {
+        browser: Browser,
+        host: cef::BrowserHost,
+        image_url: String,
+        events: Arc<Mutex<EngineEvents>>,
+        wake: async_channel::Sender<()>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let mut callback = LumenCopyImageCallback::new(
+                self.browser.clone(),
+                self.image_url.clone(),
+                self.events.clone(),
+                self.wake.clone(),
+            );
+            self.host.download_image(
+                Some(&CefString::from(self.image_url.as_str())),
+                0,
+                0,
+                0,
+                Some(&mut callback),
+            );
+        }
+    }
+}
+
+fn fallback_copy_image_via_page(browser: &Browser, image_url: &str) {
+    let Some(frame) = browser.main_frame() else {
+        return;
+    };
+    let url_json = serde_json::to_string(image_url).unwrap_or_default();
+    let script = format!(
+        r#"(function(url) {{
+            const anarcLog = window.__anarc_log || console.log.bind(console);
+            function emitCanvas(srcImg) {{
+                const w = srcImg.naturalWidth || srcImg.width;
+                const h = srcImg.naturalHeight || srcImg.height;
+                if (!w || !h) return false;
+                const c = document.createElement('canvas');
+                c.width = w;
+                c.height = h;
+                const ctx = c.getContext('2d');
+                if (!ctx) return false;
+                ctx.drawImage(srcImg, 0, 0);
+                const dataUrl = c.toDataURL('image/png');
+                if (dataUrl && dataUrl.startsWith('data:image/')) {{
+                    anarcLog('[ANARC_CB_COPY_IMAGE]' + dataUrl);
+                    return true;
+                }}
+                return false;
+            }}
+            try {{
+                for (const img of document.images) {{
+                    if ((img.currentSrc === url || img.src === url) && img.complete && img.naturalWidth > 0) {{
+                        try {{
+                            if (emitCanvas(img)) return;
+                        }} catch (_) {{}}
+                    }}
+                }}
+            }} catch (_) {{}}
+            fetch(url, {{ credentials: 'include' }}).then(function(r) {{
+                if (!r.ok) throw new Error('status');
+                return r.blob();
+            }}).then(function(blob) {{
+                if (blob.type === 'image/png') {{
+                    return new Promise(function(resolve) {{
+                        const reader = new FileReader();
+                        reader.onloadend = function() {{
+                            if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {{
+                                anarcLog('[ANARC_CB_COPY_IMAGE]' + reader.result);
+                            }}
+                            resolve();
+                        }};
+                        reader.readAsDataURL(blob);
+                    }});
+                }}
+                return createImageBitmap(blob).then(function(bmp) {{
+                    const c = document.createElement('canvas');
+                    c.width = bmp.width;
+                    c.height = bmp.height;
+                    const ctx = c.getContext('2d');
+                    if (ctx) {{
+                        ctx.drawImage(bmp, 0, 0);
+                        const dataUrl = c.toDataURL('image/png');
+                        if (dataUrl && dataUrl.startsWith('data:image/')) {{
+                            anarcLog('[ANARC_CB_COPY_IMAGE]' + dataUrl);
+                        }}
+                    }}
+                    if (bmp.close) bmp.close();
+                }});
+            }}).catch(function() {{}});
+        }})({url_json});"#
+    );
+    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 1);
+}
+
+cef::wrap_download_image_callback! {
+    pub(super) struct LumenCopyImageCallback {
+        browser: Browser,
+        image_url: String,
+        events: Arc<Mutex<EngineEvents>>,
+        wake: async_channel::Sender<()>,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(
+            &self,
+            _image_url: Option<&CefString>,
+            http_status_code: i32,
+            downloaded_image: Option<&mut Image>,
+        ) {
+            let valid_status =
+                (200..300).contains(&http_status_code) || http_status_code == 0 || http_status_code == 304;
+            let Some(downloaded_image) = downloaded_image.filter(|img| valid_status && img.is_empty() == 0) else {
+                fallback_copy_image_via_page(&self.browser, &self.image_url);
+                return;
+            };
+
+            const MAX_CLIPBOARD_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+            let mut png_bytes: Option<Vec<u8>> = None;
+            for scale in [1.0f32, 0.0, 2.0] {
+                if let Some(png) = downloaded_image.as_png(scale, 1, None, None) {
+                    let size = png.size();
+                    if size > 0 && size <= MAX_CLIPBOARD_IMAGE_BYTES {
+                        let mut bytes = vec![0u8; size];
+                        let copied = png.data(Some(&mut bytes), 0).min(size);
+                        bytes.truncate(copied);
+                        if !bytes.is_empty() {
+                            png_bytes = Some(bytes);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if png_bytes.is_none() {
+                let mut pw: ::std::os::raw::c_int = 0;
+                let mut ph: ::std::os::raw::c_int = 0;
+                if let Some(bitmap) = downloaded_image.as_bitmap(
+                    1.0,
+                    ColorType::RGBA_8888,
+                    AlphaType::PREMULTIPLIED,
+                    Some(&mut pw),
+                    Some(&mut ph),
+                ) {
+                    let size = bitmap.size();
+                    let expected = (pw as usize).saturating_mul(ph as usize).saturating_mul(4);
+                    if pw > 0 && ph > 0 && size >= expected {
+                        let mut bytes = vec![0u8; size];
+                        bitmap.data(Some(&mut bytes), 0);
+                        bytes.truncate(expected);
+                        if let Some(img_buf) =
+                            image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(
+                                pw as u32,
+                                ph as u32,
+                                bytes,
+                            )
+                        {
+                            let mut out = std::io::Cursor::new(Vec::new());
+                            if image::DynamicImage::ImageRgba8(img_buf)
+                                .write_to(&mut out, image::ImageFormat::Png)
+                                .is_ok()
+                            {
+                                png_bytes = Some(out.into_inner());
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(bytes) = png_bytes {
+                crate::engine::clipboard::write_system_clipboard_image("image/png", &bytes);
+                if let Ok(mut events) = self.events.lock() {
+                    events
+                        .clipboard_images
+                        .push(crate::engine::clipboard::ClipboardImage {
+                            mime: "image/png".to_string(),
+                            bytes,
+                        });
+                }
+                let _ = self.wake.try_send(());
+            } else {
+                fallback_copy_image_via_page(&self.browser, &self.image_url);
             }
         }
     }
@@ -859,6 +1190,49 @@ cef::wrap_display_handler! {
                 if let Some(encoded) = text.strip_prefix("[ANARC_CB_PRIMARY]") {
                     let decoded = crate::engine::clipboard::url_decode(encoded);
                     crate::engine::clipboard::write_primary_clipboard(&decoded);
+                    return 1;
+                }
+                if let Some(encoded) = text.strip_prefix("[ANARC_CB_CTX_IMAGE]") {
+                    let decoded = crate::engine::clipboard::url_decode(encoded);
+                    if !decoded.is_empty() {
+                        if let Ok(mut events) = self.events.lock() {
+                            events.context_menu_images.push((self.tab_id.clone(), decoded));
+                        }
+                        let _ = self.ui_update_wake.try_send(());
+                    }
+                    return 1;
+                }
+                if let Some(data_url) = text.strip_prefix("[ANARC_CB_COPY_IMAGE]") {
+                    if let Some(rest) = data_url.strip_prefix("data:")
+                        && let Some((meta, b64)) = rest.split_once(',')
+                        && meta.ends_with(";base64")
+                        && let Some(raw_bytes) = crate::engine::clipboard::decode_base64(b64)
+                    {
+                        let mime = meta.strip_suffix(";base64").unwrap_or("image/png");
+                        let png_bytes = if mime.eq_ignore_ascii_case("image/png") {
+                            Some(raw_bytes)
+                        } else if let Ok(decoded) = image::load_from_memory(&raw_bytes) {
+                            let mut out = std::io::Cursor::new(Vec::new());
+                            decoded
+                                .write_to(&mut out, image::ImageFormat::Png)
+                                .ok()
+                                .map(|()| out.into_inner())
+                        } else {
+                            None
+                        };
+                        if let Some(bytes) = png_bytes {
+                            crate::engine::clipboard::write_system_clipboard_image("image/png", &bytes);
+                            if let Ok(mut events) = self.events.lock() {
+                                events.clipboard_images.push(
+                                    crate::engine::clipboard::ClipboardImage {
+                                        mime: "image/png".to_string(),
+                                        bytes,
+                                    },
+                                );
+                            }
+                            let _ = self.ui_update_wake.try_send(());
+                        }
+                    }
                     return 1;
                 }
             }
@@ -1347,7 +1721,12 @@ fn start_popup_browser(
         handler.shield.clone(),
         tab_id.clone(),
     );
-    let context_menu_handler = LumenContextMenuHandler::new(shared.clone(), handler.events.clone());
+    let context_menu_handler = LumenContextMenuHandler::new(
+        shared.clone(),
+        tab_id.clone(),
+        handler.paint_wake.clone(),
+        handler.events.clone(),
+    );
     let request_handler = LumenRequestHandler::new(
         handler.shield.clone(),
         tab_id.clone(),

@@ -5,34 +5,43 @@ use super::dismiss_backdrop;
 
 const COPY_SELECTION_FALLBACK_SCRIPT: &str = r#"(function() {
     try {
+        const anarcLog = window.__anarc_log || console.log.bind(console);
         function getSel() {
             let text = window.getSelection ? window.getSelection().toString() : '';
             if (text) return text;
             let el = document.activeElement;
-            while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-                el = el.shadowRoot.activeElement;
-            }
-            if (el && 'selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
-                const start = Math.min(el.selectionStart, el.selectionEnd);
-                const end = Math.max(el.selectionStart, el.selectionEnd);
-                if (end > start) return el.value.substring(start, end);
+            while (el) {
+                if (el.shadowRoot && el.shadowRoot.activeElement) {
+                    el = el.shadowRoot.activeElement;
+                    continue;
+                }
+                if ('selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
+                    const start = Math.min(el.selectionStart, el.selectionEnd);
+                    const end = Math.max(el.selectionStart, el.selectionEnd);
+                    if (end > start) return el.value.substring(start, end);
+                }
+                if (el.contentDocument && el.contentDocument.getSelection) {
+                    const ifr = el.contentDocument.getSelection().toString();
+                    if (ifr) return ifr;
+                }
+                break;
             }
             return '';
         }
         const s = getSel();
         if (s) {
-            console.log("[ANARC_CB_COPY]" + encodeURIComponent(s));
+            anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(s));
         }
     } catch (_) {}
 })();"#;
 
 fn web_menu_item(
-    id: impl Into<gpui_kit::ElementId>,
+    id: &'static str,
     theme: visual::SpaceTheme,
     icon: IconName,
     label: &'static str,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
+    let item = div()
         .id(id)
         .px_2()
         .py_1p5()
@@ -50,7 +59,10 @@ fn web_menu_item(
         .items_center()
         .gap_2()
         .child(Icon::new(icon))
-        .child(label)
+        .child(label);
+    #[cfg(test)]
+    let item = item.debug_selector(move || id.to_string());
+    item
 }
 
 impl Anarc {
@@ -63,6 +75,9 @@ impl Anarc {
         let menu_tab_id = menu.tab_id.clone();
         let menu_x = menu.x;
         let menu_y = menu.y;
+        let selection_text = menu.selection_text.clone();
+        let link_url = menu.link_url.clone();
+        let image_url = menu.image_url.clone();
         let download_url = menu.download_url.clone();
 
         let menu_layer = dismiss_backdrop(
@@ -86,10 +101,18 @@ impl Anarc {
         let mut panel = div()
             .id("web-context-menu-panel")
             .occlude()
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            )
+            .on_mouse_down(
+                gpui_kit::MouseButton::Right,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            )
             .absolute()
             .left(px(menu_x))
             .top(px(menu_y))
-            .w(px(180.0 * UI_SCALE))
+            .w(px(196.0 * UI_SCALE))
             .bg(rgb(visual::panel_surface(theme.surface)))
             .border_1()
             .border_color(rgb(theme.border))
@@ -100,24 +123,123 @@ impl Anarc {
             .flex_col()
             .gap_0p5();
 
-        let copy_id = menu_tab_id.clone();
-        panel = panel.child(
-            web_menu_item("ctx-web-copy", theme, IconName::Copy, "Copy").on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if let Some(text) = this.engine.get_selected_text(&copy_id) {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
-                        crate::engine::clipboard::write_system_clipboard(&text);
-                    }
-                    this.engine.copy(&copy_id);
-                    this.engine
-                        .execute_script(&copy_id, COPY_SELECTION_FALLBACK_SCRIPT);
+        if selection_text.is_some() || image_url.is_none() {
+            let copy_id = menu_tab_id.clone();
+            let copy_link_fallback = if selection_text.is_none() {
+                link_url.clone()
+            } else {
+                None
+            };
+            panel = panel.child(
+                web_menu_item("ctx-web-copy", theme, IconName::Copy, "Copy").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(text) = this.engine.get_selected_text(&copy_id) {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                text.clone(),
+                            ));
+                            crate::engine::clipboard::write_system_clipboard(&text);
+                            this.engine.copy(&copy_id);
+                            this.engine
+                                .execute_script(&copy_id, COPY_SELECTION_FALLBACK_SCRIPT);
+                        } else if let Some(ref l_url) = copy_link_fallback {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                l_url.clone(),
+                            ));
+                            crate::engine::clipboard::write_system_clipboard(l_url);
+                        } else {
+                            this.engine.copy(&copy_id);
+                            this.engine
+                                .execute_script(&copy_id, COPY_SELECTION_FALLBACK_SCRIPT);
+                        }
+                        this.web_context_menu = None;
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+
+        if let Some(img_url) = image_url.clone() {
+            let copy_img_id = menu_tab_id.clone();
+            let copy_img_url = img_url.clone();
+            let addr_img_url = img_url.clone();
+            let save_img_id = menu_tab_id.clone();
+            panel = panel
+                .child(
+                    web_menu_item("ctx-web-copy-image", theme, IconName::Copy, "Copy image")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.engine.copy_image(&copy_img_id, &copy_img_url);
+                            this.web_context_menu = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    web_menu_item(
+                        "ctx-web-copy-image-addr",
+                        theme,
+                        IconName::Copy,
+                        "Copy image address",
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                            addr_img_url.clone(),
+                        ));
+                        crate::engine::clipboard::write_system_clipboard(&addr_img_url);
+                        this.web_context_menu = None;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    web_menu_item(
+                        "ctx-web-save-image",
+                        theme,
+                        IconName::Download,
+                        "Save image as...",
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.engine.start_download(&save_img_id, &img_url);
+                        this.web_context_menu = None;
+                        cx.notify();
+                    })),
+                );
+        }
+
+        if let Some(l_url) = link_url.clone() {
+            let copy_link_url = l_url.clone();
+            panel = panel.child(
+                web_menu_item(
+                    "ctx-web-copy-link",
+                    theme,
+                    IconName::Copy,
+                    "Copy link address",
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                        copy_link_url.clone(),
+                    ));
+                    crate::engine::clipboard::write_system_clipboard(&copy_link_url);
                     this.web_context_menu = None;
                     cx.notify();
-                },
-            )),
-        );
-
-        if let Some(url) = download_url {
+                })),
+            );
+            if image_url.as_deref() != Some(l_url.as_str()) {
+                let save_link_id = menu_tab_id.clone();
+                panel = panel.child(
+                    web_menu_item(
+                        "ctx-web-save-link",
+                        theme,
+                        IconName::Download,
+                        "Save link as...",
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.engine.start_download(&save_link_id, &l_url);
+                        this.web_context_menu = None;
+                        cx.notify();
+                    })),
+                );
+            }
+        } else if image_url.is_none()
+            && let Some(url) = download_url
+        {
             let save_id = menu_tab_id.clone();
             panel = panel.child(
                 web_menu_item(

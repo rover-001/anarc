@@ -97,7 +97,10 @@ pub(super) struct WebContextMenu {
     pub(super) tab_id: String,
     pub(super) x: f32,
     pub(super) y: f32,
-    /// Link or image URL under the pointer, used for "Save link as...".
+    pub(super) selection_text: Option<String>,
+    pub(super) link_url: Option<String>,
+    pub(super) image_url: Option<String>,
+    /// Link or image URL under the pointer, used for "Save link as..." / "Save image as...".
     pub(super) download_url: Option<String>,
 }
 
@@ -240,6 +243,7 @@ pub(crate) struct Anarc {
     pub(super) tab_context_menu: Option<TabContextMenu>,
     pub(super) tab_menu_transition: OverlayTransition<TabContextMenu>,
     pub(super) web_context_menu: Option<WebContextMenu>,
+    pub(crate) pending_web_context_menu_pos: Option<(String, f32, f32)>,
     pub(super) folder_context_menu: Option<FolderContextMenu>,
     pub(super) folder_menu_transition: OverlayTransition<FolderContextMenu>,
     pub(super) folder_modal: Option<FolderModal>,

@@ -156,6 +156,26 @@ impl Clipboard {
         self.contents = Some(item);
     }
 
+    pub fn has_text(&self) -> bool {
+        self.contents
+            .as_ref()
+            .is_some_and(|contents| contents.text().is_some())
+    }
+
+    pub fn image_mime_types(&self) -> Vec<&'static str> {
+        let Some(contents) = self.contents.as_ref() else {
+            return Vec::new();
+        };
+        contents
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::Image(img) => Some(img.format.mime_type()),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn set_primary(&mut self, item: ClipboardItem) {
         self.primary_contents = Some(item);
     }
@@ -174,9 +194,20 @@ impl Clipboard {
         self.self_mime.clone()
     }
 
-    pub fn send(&self, _mime_type: String, fd: OwnedFd) {
-        if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
-            self.send_bytes(fd, text.as_bytes().to_owned());
+    pub fn send(&self, mime_type: String, fd: OwnedFd) {
+        if let Some(contents) = self.contents.as_ref() {
+            if let Some(img_bytes) = contents.entries().iter().find_map(|entry| match entry {
+                ClipboardEntry::Image(img) if img.format.mime_type() == mime_type => {
+                    Some(img.bytes.clone())
+                }
+                _ => None,
+            }) {
+                self.send_bytes(fd, img_bytes);
+                return;
+            }
+            if let Some(text) = contents.text() {
+                self.send_bytes(fd, text.as_bytes().to_owned());
+            }
         }
     }
 

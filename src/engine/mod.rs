@@ -40,6 +40,18 @@ pub struct PopupRequest {
     pub browser_id: Option<String>,
 }
 
+/// Context menu payload emitted by CEF's `on_before_context_menu` once
+/// renderer hit-testing has resolved the element under the pointer.
+#[derive(Clone, Debug)]
+pub struct ContextMenuRequest {
+    pub tab_id: String,
+    pub x: i32,
+    pub y: i32,
+    pub selection_text: Option<String>,
+    pub link_url: Option<String>,
+    pub image_url: Option<String>,
+}
+
 #[derive(Default)]
 struct EngineEvents {
     popups: Vec<PopupRequest>,
@@ -55,6 +67,9 @@ struct EngineEvents {
     created: Vec<(String, Browser)>,
     plugin_events: Vec<(String, String)>,
     close_requests: Vec<String>,
+    context_menus: Vec<ContextMenuRequest>,
+    context_menu_images: Vec<(String, String)>,
+    clipboard_images: Vec<crate::engine::clipboard::ClipboardImage>,
     /// Counts CEF close-request echoes expected from app-initiated
     /// `close_browser` calls. Each echo is consumed once so it cannot close the
     /// same tab twice (which re-unloads pinned tabs and cascades into opening
