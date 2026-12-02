@@ -181,7 +181,9 @@ fn spawn_xclip(args: &[&str], payload: &[u8]) -> bool {
 
 fn run_write_image(mime: &str, bytes: &[u8]) {
     let env = display_env();
-    if env.wayland_display.is_some() && spawn_wayland_copy(&["--type", mime], bytes, wayland_clipboard_child()) {
+    if env.wayland_display.is_some()
+        && spawn_wayland_copy(&["--type", mime], bytes, wayland_clipboard_child())
+    {
         return;
     }
     if env.display.is_some() {
@@ -192,7 +194,11 @@ fn run_write_image(mime: &str, bytes: &[u8]) {
 fn run_write_text(text: &str, primary: bool) {
     let env = display_env();
     if env.wayland_display.is_some() {
-        let slot = if primary { wayland_primary_child() } else { wayland_clipboard_child() };
+        let slot = if primary {
+            wayland_primary_child()
+        } else {
+            wayland_clipboard_child()
+        };
         let args: &[&str] = if primary { &["--primary"] } else { &[] };
         if spawn_wayland_copy(args, text.as_bytes(), slot) {
             return;
@@ -210,10 +216,10 @@ fn run_write_text(text: &str, primary: bool) {
 
 pub fn read_system_clipboard() -> Option<String> {
     let env = display_env();
-    if env.wayland_display.is_some() {
+    if let Some(ref wayland_display) = env.wayland_display {
         let mut cmd = std::process::Command::new("wl-paste");
         cmd.arg("--no-newline")
-            .env("WAYLAND_DISPLAY", env.wayland_display.as_ref().unwrap());
+            .env("WAYLAND_DISPLAY", wayland_display);
         if let Some(ref xdg) = env.xdg_runtime_dir {
             cmd.env("XDG_RUNTIME_DIR", xdg);
         }
@@ -271,10 +277,11 @@ fn pick_image_mime(types_list: &str) -> Option<String> {
 /// Reads an image from the system clipboard (Wayland `wl-paste` or X11 `xclip`).
 pub fn read_system_clipboard_image() -> Option<ClipboardImage> {
     let env = display_env();
-    if env.wayland_display.is_some() {
-        let wayland_display = env.wayland_display.as_ref().unwrap();
+    if let Some(ref wayland_display) = env.wayland_display {
         let mut types_cmd = std::process::Command::new("wl-paste");
-        types_cmd.arg("--list-types").env("WAYLAND_DISPLAY", wayland_display);
+        types_cmd
+            .arg("--list-types")
+            .env("WAYLAND_DISPLAY", wayland_display);
         if let Some(ref xdg) = env.xdg_runtime_dir {
             types_cmd.env("XDG_RUNTIME_DIR", xdg);
         }
@@ -283,7 +290,9 @@ pub fn read_system_clipboard_image() -> Option<ClipboardImage> {
             && let Some(mime) = pick_image_mime(&String::from_utf8_lossy(&types.stdout))
         {
             let mut data_cmd = std::process::Command::new("wl-paste");
-            data_cmd.args(["--type", &mime]).env("WAYLAND_DISPLAY", wayland_display);
+            data_cmd
+                .args(["--type", &mime])
+                .env("WAYLAND_DISPLAY", wayland_display);
             if let Some(ref xdg) = env.xdg_runtime_dir {
                 data_cmd.env("XDG_RUNTIME_DIR", xdg);
             }
@@ -291,7 +300,10 @@ pub fn read_system_clipboard_image() -> Option<ClipboardImage> {
                 && data.status.success()
                 && !data.stdout.is_empty()
             {
-                return Some(ClipboardImage { mime, bytes: data.stdout });
+                return Some(ClipboardImage {
+                    mime,
+                    bytes: data.stdout,
+                });
             }
         }
     }
@@ -345,18 +357,15 @@ pub fn encode_base64(bytes: &[u8]) -> String {
 }
 
 pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if cleaned.len() % 4 != 0 {
+    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !cleaned.len().is_multiple_of(4) {
         return None;
     }
     if cleaned.is_empty() {
         return Some(Vec::new());
     }
     let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
-    for (idx, chunk) in cleaned.chunks_exact(4).enumerate() {
+    for (idx, chunk) in cleaned.as_chunks::<4>().0.iter().enumerate() {
         let is_last = idx + 1 == cleaned.len() / 4;
         let decode_char = |b: u8| -> Option<u8> {
             match b {
@@ -441,7 +450,14 @@ mod tests {
 
     #[test]
     fn test_decode_base64_roundtrip_and_invalid() {
-        for sample in [b"".as_slice(), b"f", b"fo", b"foo", b"foobar", &[0, 255, 128, 1]] {
+        for sample in [
+            b"".as_slice(),
+            b"f",
+            b"fo",
+            b"foo",
+            b"foobar",
+            &[0, 255, 128, 1],
+        ] {
             let enc = encode_base64(sample);
             assert_eq!(decode_base64(&enc).as_deref(), Some(sample));
         }
