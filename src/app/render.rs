@@ -255,6 +255,47 @@ impl Render for Anarc {
                             if has_popups {
                                 cx.notify();
                             }
+                            let context_menus = this.engine.take_context_menus();
+                            let has_context_menus = !context_menus.is_empty();
+                            for menu in context_menus {
+                                let (mx, my) = match this.pending_web_context_menu_pos.take() {
+                                    Some((pos_tab, sx, sy)) if pos_tab == menu.tab_id => (sx, sy),
+                                    other => {
+                                        this.pending_web_context_menu_pos = other;
+                                        (menu.x as f32, menu.y as f32)
+                                    }
+                                };
+                                this.open_web_context_menu(
+                                    menu.tab_id,
+                                    mx,
+                                    my,
+                                    menu.selection_text,
+                                    menu.link_url,
+                                    menu.image_url,
+                                );
+                            }
+                            for (img_tab, img_url) in this.engine.take_context_menu_images() {
+                                if let Some(menu) = this.web_context_menu.as_mut()
+                                    && menu.tab_id == img_tab
+                                    && menu.image_url.is_none()
+                                {
+                                    menu.image_url = Some(img_url.clone());
+                                    if menu.download_url.is_none() {
+                                        menu.download_url = Some(img_url);
+                                    }
+                                    cx.notify();
+                                }
+                            }
+                            for clip_img in this.engine.take_clipboard_images() {
+                                let img = gpui_kit::Image::from_bytes(
+                                    gpui_kit::ImageFormat::Png,
+                                    clip_img.bytes,
+                                );
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&img));
+                            }
+                            if has_context_menus {
+                                cx.notify();
+                            }
                             let close_requests = this.engine.take_close_requests();
                             for tab_id in &close_requests {
                                 if this.peek.as_ref().is_some_and(|peek| peek.id == *tab_id) {
