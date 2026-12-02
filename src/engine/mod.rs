@@ -935,9 +935,6 @@ pub struct BrowserSharedState {
     pub space_held: bool,
     /// Last text selection captured by the context menu handler or copy script.
     pub last_selected_text: Option<String>,
-    /// Link/image URL under the pointer at the last right-click, used by the
-    /// app's web context menu to offer "Save link as...".
-    pub last_context_download_url: Option<String>,
     /// OSR popup widget state (e.g., native HTML `<select>` dropdowns).
     pub popup_visible: bool,
     pub popup_rect: Option<(i32, i32, i32, i32)>,
@@ -993,7 +990,6 @@ pub(super) fn new_shared_state(
         focus_on_editable_field: false,
         space_held: false,
         last_selected_text: None,
-        last_context_download_url: None,
         popup_visible: false,
         popup_rect: None,
         popup_image: None,

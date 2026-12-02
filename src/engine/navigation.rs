@@ -69,13 +69,6 @@ impl Engine {
         true
     }
 
-    /// Link/image URL captured by CEF's context menu handler for this tab.
-    pub(crate) fn context_menu_download_url(&self, tab_id: &str) -> Option<String> {
-        let shared = self.browsers.get(tab_id).map(|entry| entry.state.clone())?;
-        let mut shared = shared.lock().ok()?;
-        shared.last_context_download_url.take()
-    }
-
     pub fn take_plugin_events(&self) -> Vec<(String, String)> {
         self.events
             .lock()

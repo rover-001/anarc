@@ -545,20 +545,12 @@ cef::wrap_context_menu_handler! {
                 } else {
                     String::new()
                 };
-                let download_url = if !link_url.is_empty() {
-                    Some(link_url.clone())
-                } else if !image_url.is_empty() {
-                    Some(image_url.clone())
-                } else {
-                    None
-                };
                 if let Ok(mut state) = self.shared.lock() {
                     state.last_selected_text = if selection.is_empty() {
                         None
                     } else {
                         Some(selection.clone())
                     };
-                    state.last_context_download_url = download_url;
                 }
                 if !selection.is_empty() {
                     crate::engine::clipboard::write_system_clipboard(&selection);

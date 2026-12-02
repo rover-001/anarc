@@ -369,23 +369,32 @@ impl Render for WebViewport {
 
                             const COPY_SELECTION_SCRIPT: &str = r#"(function() {
                                 try {
+                                    const anarcLog = window.__anarc_log || console.log.bind(console);
                                     function getSel() {
                                         let text = window.getSelection ? window.getSelection().toString() : '';
                                         if (text) return text;
                                         let el = document.activeElement;
-                                        while (el && el.shadowRoot && el.shadowRoot.activeElement) {
-                                            el = el.shadowRoot.activeElement;
-                                        }
-                                        if (el && 'selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
-                                            const start = Math.min(el.selectionStart, el.selectionEnd);
-                                            const end = Math.max(el.selectionStart, el.selectionEnd);
-                                            if (end > start) return el.value.substring(start, end);
+                                        while (el) {
+                                            if (el.shadowRoot && el.shadowRoot.activeElement) {
+                                                el = el.shadowRoot.activeElement;
+                                                continue;
+                                            }
+                                            if ('selectionStart' in el && 'selectionEnd' in el && typeof el.value === 'string') {
+                                                const start = Math.min(el.selectionStart, el.selectionEnd);
+                                                const end = Math.max(el.selectionStart, el.selectionEnd);
+                                                if (end > start) return el.value.substring(start, end);
+                                            }
+                                            if (el.contentDocument && el.contentDocument.getSelection) {
+                                                const ifr = el.contentDocument.getSelection().toString();
+                                                if (ifr) return ifr;
+                                            }
+                                            break;
                                         }
                                         return '';
                                     }
                                     const s = getSel();
                                     if (s) {
-                                        console.log("[ANARC_CB_COPY]" + encodeURIComponent(s));
+                                        anarcLog("[ANARC_CB_COPY]" + encodeURIComponent(s));
                                     }
                                 } catch (_) {}
                             })();"#;
@@ -539,6 +548,8 @@ impl Render for WebViewport {
                                 }
                                 this.focus_browser(window, cx);
                             }
+                            this.pending_web_context_menu_pos =
+                                Some((menu_tab_id, screen_x, screen_y));
                             this.engine.send_mouse_click(
                                 &tab_id_right_down,
                                 x,
@@ -547,14 +558,6 @@ impl Render for WebViewport {
                                 false,
                                 event.click_count as i32,
                                 &event.modifiers,
-                            );
-                            let download_url =
-                                this.engine.context_menu_download_url(&tab_id_right_down);
-                            this.open_web_context_menu(
-                                menu_tab_id,
-                                screen_x,
-                                screen_y,
-                                download_url,
                             );
                             cx.notify();
                         })
@@ -572,8 +575,12 @@ impl Render for WebViewport {
                         fullscreen,
                         origin_override,
                     ));
+                    let screen_x = f32::from(event.position.x);
+                    let screen_y = f32::from(event.position.y);
                     parent_right_up
                         .update(cx, |this, _| {
+                            this.pending_web_context_menu_pos =
+                                Some((tab_id_right_up.clone(), screen_x, screen_y));
                             this.engine.send_mouse_click(
                                 &tab_id_right_up,
                                 x,
