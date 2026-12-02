@@ -52,7 +52,7 @@ Execute batch actions using the `do` DSL.
   - `key Enter` / `key "Ctrl+v"` / `key Control+v` / `key Shift+Tab` : Dispatch keypress or keyboard chord (`Ctrl+`/`Control+`/`Alt+`/`Shift+`/`Cmd+`)
   - `keydown Shift; key ArrowLeft; keyup Shift` : Hold and release modifiers
   - `navigate https://example.com` / `go https://example.com` | `back` | `fwd` | `reload`
-  - `scroll down` | `scroll up` | `scroll top` | `scroll end`
+  - `scroll down [600|1p|0.5p]` | `scroll up|left|right [amount]` | `scroll top|end` | `scroll <ref|css=...>` | `scroll <target> down [amount]`
   - `hover b1` | `focus i1` | `drag b1 b2` / `drag x1 y1 x2 y2` | `xy X Y` (canvas fallback)
   - `upload [target] /path/file` : Upload file to target or page `<input type=file>`
   - `dialog ok` | `dialog cancel` | `tab new [url]` | `tab select <id|N>` | `tab close` (`tab new` opens in the active workspace)
@@ -60,7 +60,7 @@ Execute batch actions using the `do` DSL.
   - `split` | `split <url>` | `split <tab1> <tab2>` | `split off` : Open or exit split view in the active workspace
   - `tab pin [id]` / `tab unpin [id]` : Pin/unpin a tab. Favorites and pins are the same sidebar section: `tab fav`/`tab unfav` (bare `fav`/`unfav`) are aliases.
   - `submit` : Press Enter or click the nearest send button
-  - `wait idle` | `wait 500` | `wait "Results"` / `wait_for "Results"` | `wait stable [ms]` (and optional `delay_ms` on `do` for inter-op settle time)
+  - `wait idle` | `wait 500` | `wait "Results"` / `wait_for selector_appears "h1" [ms]` | `wait stable [ms]` (and optional `delay_ms` on `do` for inter-op settle time)
 - **Diff replies**:
   If generation didn't change, returns minimal diff:
   ```text
@@ -116,7 +116,11 @@ Event-driven condition waiting that eliminates manual polling loops and saves to
 List and verify browser downloads (status, byte progress, file path, and disk verification).
 - **Args**: `limit` (integer, default 10), `wait_ms` (optional integer ms to wait for active downloads to complete), `query` (optional filename/URL substring filter).
 
-### 11. `update`
+### 11. `scroll`
+Scroll the page, a modal/container, or a target element into view with position telemetry (`y=cur/max (pct%) ↓rem`).
+- **Args**: `direction` (`down` | `up` | `left` | `right` | `top` | `end`), `amount` (px or pages e.g. `"600"`, `"1p"`, `"0.5p"`), `target` (ref or CSS selector), `tab_id` (optional).
+
+### 12. `update`
 Self-update Anarc from the latest signed GitHub release without cloning or re-running `install.sh`.
 - **Args**: `check` (boolean, report only; status `update-available` is not an error), `force` (boolean, replace a dev build or update while the browser is running).
 - **Behavior**: Verifies the release SHA-256, installs only when Anarc is closed, and falls back to `anarc-update --rollback` if needed. Works with the browser offline (returns an error status).

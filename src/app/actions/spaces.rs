@@ -609,13 +609,13 @@ impl Anarc {
             let tab_to_query = space
                 .tabs
                 .iter()
-                .find(|t| self.engine.has_browser(&t.id))
+                .find(|t| !t.incognito && self.engine.has_browser(&t.id))
                 .map(|t| t.id.clone())
                 .or_else(|| {
                     space
                         .active
                         .as_ref()
-                        .filter(|id| self.engine.has_browser(id))
+                        .filter(|id| !self.is_tab_incognito(id) && self.engine.has_browser(id))
                         .cloned()
                 });
             let Some(tab_id) = tab_to_query else {
@@ -718,7 +718,7 @@ impl Anarc {
 
         let mut to_recover: Vec<(String, String)> = Vec::new();
         for tab in &shared_space.tabs {
-            if self.engine.has_browser(&tab.id) {
+            if !tab.incognito && self.engine.has_browser(&tab.id) {
                 let _ = self
                     .engine
                     .devtools(&tab.id, "Network.setCookies", Some(&params));

@@ -121,6 +121,7 @@ impl Anarc {
         };
         match action.as_str() {
             "toggle-shield" => self.toggle_shield_for_active_tab(),
+            "toggle-incognito" => self.toggle_incognito(),
             "reopen-closed-tab" => self.reopen_closed_tab(),
             "new-tab" => self.add_tab(),
             "close-tab" => self.close_active_tab(),

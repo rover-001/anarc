@@ -413,7 +413,9 @@ fn send_socket_request_once(
         .set_read_timeout(timeout)
         .and_then(|()| stream.set_write_timeout(timeout))
         .map_err(|_| {
-            SocketSendError::Fatal("socket timeout configuration failed. use: anarc-ctl doctor".into())
+            SocketSendError::Fatal(
+                "socket timeout configuration failed. use: anarc-ctl doctor".into(),
+            )
         })?;
     let req_str = serde_json::to_string(request_val)
         .map_err(|_| SocketSendError::Fatal("invalid request. use: anarc-ctl doctor".into()))?;
@@ -424,20 +426,26 @@ fn send_socket_request_once(
 
     let mut reader = BufReader::new(stream);
     let mut resp_line = String::new();
-    let bytes = reader.read_line(&mut resp_line).map_err(|error| match error.kind() {
-        ErrorKind::TimedOut | ErrorKind::WouldBlock => SocketSendError::Fatal(
-            "connection timed out waiting for Anarc. use: anarc-ctl doctor".into(),
-        ),
-        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => {
-            SocketSendError::Retryable("connection closed before reply. use: anarc-ctl doctor".into())
-        }
-        _ => SocketSendError::Fatal("reply failed. use: anarc-ctl doctor".into()),
-    })?;
+    let bytes = reader
+        .read_line(&mut resp_line)
+        .map_err(|error| match error.kind() {
+            ErrorKind::TimedOut | ErrorKind::WouldBlock => SocketSendError::Fatal(
+                "connection timed out waiting for Anarc. use: anarc-ctl doctor".into(),
+            ),
+            ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => {
+                SocketSendError::Retryable(
+                    "connection closed before reply. use: anarc-ctl doctor".into(),
+                )
+            }
+            _ => SocketSendError::Fatal("reply failed. use: anarc-ctl doctor".into()),
+        })?;
     if bytes == 0 {
         return Err(if write_result.is_err() {
             SocketSendError::Retryable("request failed. use: anarc-ctl doctor".into())
         } else {
-            SocketSendError::Retryable("connection closed before reply. use: anarc-ctl doctor".into())
+            SocketSendError::Retryable(
+                "connection closed before reply. use: anarc-ctl doctor".into(),
+            )
         });
     }
 
@@ -583,22 +591,22 @@ fn get_tool_definitions() -> serde_json::Value {
         },
         {
             "name": "tab",
-            "description": format!("Manage tabs: pin, unpin, close, new, select. Favorites and pins are the same section: fav/unfav are aliases of pin/unpin. {RECOVERY}"),
+            "description": format!("Manage tabs: pin, unpin, close, new, select (fav/unfav alias pin/unpin). {RECOVERY}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "description": "Tab action: new, close, pin, unpin, fav, unfav, select. fav/unfav are aliases of pin/unpin (one kept-tab section).",
+                        "description": "new, close, pin, unpin, fav, unfav, select",
                         "enum": ["new", "close", "pin", "unpin", "fav", "unfav", "select"]
                     },
                     "target": {
                         "type": "string",
-                        "description": "Tab index (e.g. '1', '2') or tab ID. Omit for active."
+                        "description": "Tab index or ID. Omit for active."
                     },
                     "url": {
                         "type": "string",
-                        "description": "URL to open (for 'new' action)"
+                        "description": "URL for 'new'"
                     }
                 },
                 "required": ["action"]
@@ -617,7 +625,7 @@ fn get_tool_definitions() -> serde_json::Value {
                     },
                     "target": {
                         "type": "string",
-                        "description": "Ref (e.g. 'i1', 'b2') or CSS selector. Omit to auto-target file input."
+                        "description": "Ref or CSS selector. Omit to auto-target."
                     },
                     "tab_id": {
                         "type": "string"
@@ -723,7 +731,7 @@ fn get_tool_definitions() -> serde_json::Value {
                     },
                     "target": {
                         "type": "string",
-                        "description": "Text/CSS selector, or filename/URL substring for download_complete"
+                        "description": "Text, CSS selector, or filename/URL for download_complete"
                     },
                     "timeout_ms": {
                         "type": "integer"
@@ -737,21 +745,45 @@ fn get_tool_definitions() -> serde_json::Value {
         },
         {
             "name": "downloads",
-            "description": format!("List and verify browser downloads (status, byte progress, file path, disk verification). {RECOVERY}"),
+            "description": format!("List and verify browser downloads. {RECOVERY}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "limit": {
                         "type": "integer",
-                        "description": "Maximum number of recent downloads to return (default: 10)"
+                        "description": "Max downloads (default 10)"
                     },
                     "wait_ms": {
                         "type": "integer",
-                        "description": "Optional milliseconds to wait for active downloads to finish"
+                        "description": "Wait ms for active downloads"
                     },
                     "query": {
                         "type": "string",
-                        "description": "Optional filename or URL substring filter"
+                        "description": "Filename/URL filter"
+                    }
+                }
+            }
+        },
+        {
+            "name": "scroll",
+            "description": format!("Scroll page, container, or element into view. {RECOVERY}"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "direction": {
+                        "type": "string",
+                        "enum": ["down", "up", "left", "right", "top", "end"]
+                    },
+                    "amount": {
+                        "type": "string",
+                        "description": "Px or pages ('600', '1p', '0.5p')"
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "Ref or CSS selector"
+                    },
+                    "tab_id": {
+                        "type": "string"
                     }
                 }
             }
@@ -1111,6 +1143,17 @@ fn handle_mcp_request(
                         "query": query
                     })
                 }
+                "scroll" => serde_json::json!({
+                    "cmd": "scroll",
+                    "tab_id": tab_id,
+                    "direction": arguments.get("direction").and_then(|v| v.as_str()),
+                    "amount": arguments.get("amount").and_then(|v| match v {
+                        serde_json::Value::String(s) => Some(s.clone()),
+                        serde_json::Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    }),
+                    "target": arguments.get("target").or_else(|| arguments.get("ref")).and_then(|v| v.as_str()),
+                }),
                 _ => {
                     return Some(serde_json::json!({
                         "jsonrpc": "2.0",
@@ -1935,10 +1978,44 @@ fn main() {
         }
         "upload" => {
             let ops = if filtered_args.len() > 1 {
-                format!("upload {}", filtered_args[1..].join(" "))
+                let quoted = filtered_args[1..]
+                    .iter()
+                    .map(|arg| {
+                        if arg.contains(' ') || arg.contains('\t') {
+                            format!("\"{}\"", arg.replace('"', "\\\""))
+                        } else {
+                            arg.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("upload {quoted}")
             } else {
                 eprintln!("missing upload files. use: anarc-ctl upload <target> <files...>");
                 std::process::exit(1);
+            };
+            serde_json::json!({
+                "cmd": "do",
+                "tab_id": explicit_tab,
+                "ops": ops
+            })
+        }
+        "scroll" => {
+            let ops = if filtered_args.len() > 1 {
+                let joined = filtered_args[1..]
+                    .iter()
+                    .map(|arg| {
+                        if arg.contains(' ') || arg.contains('\t') {
+                            format!("\"{}\"", arg.replace('"', "\\\""))
+                        } else {
+                            arg.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("scroll {joined}")
+            } else {
+                "scroll down".to_string()
             };
             serde_json::json!({
                 "cmd": "do",
@@ -2280,8 +2357,8 @@ mod tests {
         let tool_array = tools.as_array().unwrap();
         assert_eq!(
             tool_array.len(),
-            14,
-            "Expected core tools, tabs, tab, doctor, update, upload, eval, set_value, wait_for, and downloads"
+            15,
+            "Expected core tools, scroll, tabs, tab, doctor, update, upload, eval, set_value, wait_for, and downloads"
         );
         for tool in tool_array {
             let desc = tool.get("description").and_then(|d| d.as_str()).unwrap();
@@ -2396,7 +2473,7 @@ mod tests {
             .unwrap()
             .as_array()
             .unwrap();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 15);
 
         // 5. Tools call with Anarc offline - should return clean error message without hanging
         let call_req = serde_json::json!({

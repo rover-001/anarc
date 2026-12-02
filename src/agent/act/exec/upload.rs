@@ -154,11 +154,10 @@ fn set_files_in_flattened_dom(
         if fallback_id.is_none() {
             fallback_id = Some(backend_node_id);
         }
-        let has_multiple = attrs
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|[key, _]| key.as_str().is_some_and(|k| k.eq_ignore_ascii_case("multiple")));
+        let has_multiple = attrs.as_chunks::<2>().0.iter().any(|[key, _]| {
+            key.as_str()
+                .is_some_and(|k| k.eq_ignore_ascii_case("multiple"))
+        });
         if !prefer_multiple || has_multiple {
             chosen_id = Some(backend_node_id);
             break;

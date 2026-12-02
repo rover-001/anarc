@@ -449,29 +449,45 @@
         .map(h => {
           const level = parseInt(h.tagName.substring(1), 10);
           const indent = '  '.repeat(Math.max(0, level - 1));
-          return `${indent}h${level}: ${h.innerText.trim()}`;
+          return `${indent}h${level}: ${h.innerText.trim().replace(/\s+/g, ' ')}`;
         });
-      return headings.join('\n');
+      const out = headings.join('\n');
+      return out.length > maxChars ? out.slice(0, maxChars) + `\n… (trimmed to ${maxChars} chars)` : out;
     }
 
     if (mode === 'links') {
       const links = Array.from(document.querySelectorAll('a[href]'))
         .filter(isVisible)
-        .map(a => `${a.innerText.trim() || 'unnamed'} -> ${a.getAttribute('href')}`)
+        .map(a => `${(a.innerText || '').replace(/\s+/g, ' ').trim() || 'unnamed'} -> ${a.getAttribute('href')}`)
         .filter(l => l.length > 4);
-      return links.slice(0, 100).join('\n');
+      const out = [];
+      let len = 0;
+      for (const l of links) {
+        if (len + l.length + 1 > maxChars) break;
+        out.push(l);
+        len += l.length + 1;
+        if (out.length >= 100) break;
+      }
+      return out.join('\n');
     }
 
     if (mode === 'table') {
       const tables = Array.from(document.querySelectorAll('table')).filter(isVisible);
       const lines = [];
+      let len = 0;
       for (const t of tables) {
         const rows = Array.from(t.querySelectorAll('tr'));
         for (const r of rows) {
-          const cells = Array.from(r.querySelectorAll('th, td')).map(c => c.innerText.trim().replace(/\t/g, ' '));
-          lines.push(cells.join('\t'));
+          const cells = Array.from(r.querySelectorAll('th, td')).map(c => c.innerText.trim().replace(/[\t\r\n]+/g, ' '));
+          const line = cells.join('\t');
+          if (len + line.length + 1 > maxChars) {
+            return lines.join('\n') + `\n… (trimmed to ${maxChars} chars)`;
+          }
+          lines.push(line);
+          len += line.length + 1;
         }
         lines.push('---');
+        len += 4;
       }
       return lines.join('\n');
     }

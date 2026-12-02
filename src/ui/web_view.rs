@@ -80,7 +80,7 @@ pub struct WebViewport {
     resize_source_image: Option<Arc<gpui_kit::RenderImage>>,
     resize_frame_handoff: ResizeFrameHandoff,
     image: Option<Arc<gpui_kit::RenderImage>>,
-    popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
+    popup: Option<crate::engine::PopupFrame>,
     previous_image: Option<Arc<gpui_kit::RenderImage>>,
     transition_id: u64,
     transition_tab: Option<String>,
@@ -162,10 +162,7 @@ impl WebViewport {
         self.image.is_some() || self.previous_image.is_some() || !self.tab_id.is_empty()
     }
 
-    pub fn set_popup(
-        &mut self,
-        popup: Option<(Arc<gpui_kit::RenderImage>, (i32, i32, i32, i32))>,
-    ) -> bool {
+    pub fn set_popup(&mut self, popup: Option<crate::engine::PopupFrame>) -> bool {
         if self.popup == popup {
             return false;
         }

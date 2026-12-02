@@ -31,6 +31,7 @@ pub(super) fn render(
         address_preview,
         active_tab_url,
     } = params;
+    let incognito_active = this.is_tab_incognito(this.active_tab_id());
     div()
         .id("topbar-container")
         .window_control_area(gpui_kit::WindowControlArea::Drag)
@@ -269,6 +270,18 @@ pub(super) fn render(
                             cx.stop_propagation();
                         }))
                 }),
+        )
+        .child(
+            div()
+                .id("incognito-btn")
+                .occlude()
+                .cursor_pointer()
+                .active(|style| style.opacity(0.92))
+                .child(space_switcher::incognito_button(theme, incognito_active))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_incognito();
+                    cx.notify();
+                })),
         )
         .child(
             div()

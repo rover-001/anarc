@@ -503,13 +503,12 @@ pub fn has_nvidia_gpu() -> bool {
                         let name_str = name.to_string_lossy();
                         name_str.starts_with("card") && !name_str.contains('-')
                     })
-                    .filter_map(|entry| std::fs::read_to_string(entry.path().join("device/vendor")).ok())
+                    .filter_map(|entry| {
+                        std::fs::read_to_string(entry.path().join("device/vendor")).ok()
+                    })
                     .collect();
                 let env = GpuEnvHints::from_env();
-                return should_auto_enable_nvidia_vulkan(
-                    vendors.iter().map(String::as_str),
-                    &env,
-                );
+                return should_auto_enable_nvidia_vulkan(vendors.iter().map(String::as_str), &env);
             }
         }
         false
@@ -873,6 +872,8 @@ fn append_experiment_flags(command_line: &mut CommandLine) {
 #[derive(Default)]
 pub struct BrowserSharedState {
     pub space_id: String,
+    /// True for tabs browsing in CEF's off-the-record request context.
+    pub incognito: bool,
     pub width: i32,
     pub height: i32,
     pub initial_url: String,
@@ -934,6 +935,7 @@ pub struct BrowserSharedState {
 /// the default zoom.
 pub(super) fn new_shared_state(
     space_id: &str,
+    incognito: bool,
     width: i32,
     height: i32,
     url: &str,
@@ -943,6 +945,7 @@ pub(super) fn new_shared_state(
     let initial_favicon = initial_host.as_deref().and_then(render_favicon);
     BrowserSharedState {
         space_id: space_id.to_string(),
+        incognito,
         width: width.max(1),
         height: height.max(1),
         initial_url: url.to_string(),
@@ -1052,7 +1055,7 @@ pub struct Engine {
     /// Names the browsers CEF creates for page popups so their ids stay unique
     /// without the app having to know about them ahead of time.
     popup_serial: Arc<std::sync::atomic::AtomicU64>,
-    devtools: Mutex<devtools::DevToolsManager>,
+    devtools: Arc<Mutex<devtools::DevToolsManager>>,
     agent_state: Arc<Mutex<crate::agent::plugin::AgentState>>,
     agent_receiver: async_channel::Receiver<(
         crate::agent::protocol::AgentRequest,
@@ -1088,6 +1091,7 @@ pub(crate) fn resize_debug(message: std::fmt::Arguments<'_>) {
 }
 
 mod browser;
+pub use browser::PopupFrame;
 mod cef_runtime;
 pub mod clipboard;
 mod navigation;
@@ -1417,12 +1421,27 @@ mod tests {
         use std::ffi::OsStr;
         // Non-NVIDIA defaults off unless opted in via Settings or ANARC_USE_VULKAN=1.
         assert!(!vulkan_angle_requested(None, None, false, false));
-        assert!(!vulkan_angle_requested(None, Some(OsStr::new("0")), false, false));
-        assert!(vulkan_angle_requested(None, Some(OsStr::new("1")), false, false));
+        assert!(!vulkan_angle_requested(
+            None,
+            Some(OsStr::new("0")),
+            false,
+            false
+        ));
+        assert!(vulkan_angle_requested(
+            None,
+            Some(OsStr::new("1")),
+            false,
+            false
+        ));
         assert!(vulkan_angle_requested(None, None, true, false));
         // Active NVIDIA auto-enables unless ANARC_NO_VULKAN is set.
         assert!(vulkan_angle_requested(None, None, false, true));
-        assert!(!vulkan_angle_requested(Some(OsStr::new("1")), None, true, true));
+        assert!(!vulkan_angle_requested(
+            Some(OsStr::new("1")),
+            None,
+            true,
+            true
+        ));
         assert!(!vulkan_angle_requested(
             Some(OsStr::new("1")),
             Some(OsStr::new("1")),
@@ -1499,6 +1518,7 @@ mod tests {
         let mut engine = Engine::new();
         let state = Arc::new(Mutex::new(new_shared_state(
             "test-space",
+            false,
             10,
             10,
             "https://example.com",
@@ -1532,8 +1552,12 @@ mod tests {
         let mut engine = Engine::new();
         let now = std::time::Instant::now();
         engine.lifecycle.activated("tab-1", now);
-        engine.lifecycle.activated("tab-2", now + std::time::Duration::from_secs(1));
-        engine.lifecycle.activated("tab-3", now + std::time::Duration::from_secs(2));
+        engine
+            .lifecycle
+            .activated("tab-2", now + std::time::Duration::from_secs(1));
+        engine
+            .lifecycle
+            .activated("tab-3", now + std::time::Duration::from_secs(2));
         let evicted = engine.discard_excess(&["tab-3"], 1);
         assert_eq!(evicted.len(), 2);
         {

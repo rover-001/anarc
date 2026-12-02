@@ -20,7 +20,9 @@ impl Anarc {
         let visible_folders: Vec<_> = active_space
             .folders
             .iter()
-            .filter(|folder| !(dragging_folder && dragged_folder_source == Some(folder.id.as_str())))
+            .filter(|folder| {
+                !(dragging_folder && dragged_folder_source == Some(folder.id.as_str()))
+            })
             .cloned()
             .collect();
         let mut folders_section = div()
@@ -123,14 +125,8 @@ impl Anarc {
                     cx,
                 );
                 let block = render_folder_block(folder, members, active_tab_id, theme, cx);
-                folders_section = folders_section.child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .child(slot)
-                        .child(block),
-                );
+                folders_section = folders_section
+                    .child(div().w_full().flex().flex_col().child(slot).child(block));
             } else {
                 folders_section = folders_section.child(render_folder_block(
                     folder,

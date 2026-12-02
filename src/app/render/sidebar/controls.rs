@@ -223,11 +223,8 @@ impl Anarc {
             let id = space.id.clone();
             let is_active = space.id == active_space_id;
             let space_theme = visual::theme_for_space(space);
-            let icon_btn = space_switcher::space_dock_icon_button(
-                &space.icon,
-                is_active,
-                space_theme,
-            );
+            let icon_btn =
+                space_switcher::space_dock_icon_button(&space.icon, is_active, space_theme);
             let id_right = id.clone();
             let id_before = id.clone();
             let id_after = id.clone();

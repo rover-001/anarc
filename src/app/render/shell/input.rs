@@ -36,6 +36,13 @@ pub(super) fn with_key_handler(root: gpui_kit::Div, cx: &mut Context<Anarc>) -> 
             cx.notify();
             return;
         }
+        if !event.is_held && browser_modifier && modifiers.shift && !modifiers.alt && key == "n" {
+            this.toggle_incognito();
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if !event.is_held && matches!(key.as_str(), "escape" | "esc") && this.downloads_bubble_open
         {
             this.downloads_bubble_open = false;

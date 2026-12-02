@@ -224,6 +224,32 @@ pub fn downloads_button(theme: SpaceTheme, is_downloading: bool) -> impl IntoEle
     btn
 }
 
+pub fn incognito_button(theme: SpaceTheme, is_incognito: bool) -> impl IntoElement {
+    div()
+        .id("incognito-button")
+        .size(px(28.0 * UI_SCALE))
+        .rounded_lg()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(rgb(if is_incognito {
+            theme.accent
+        } else {
+            theme.muted
+        }))
+        .active(|style| style.opacity(0.92))
+        .hover(move |style| {
+            style
+                .bg(crate::ui::visual::translucent_surface(
+                    theme.surface_hover,
+                    0x40,
+                ))
+                .text_color(rgb(theme.text))
+        })
+        .cursor_pointer()
+        .child(Icon::new(IconName::VenetianMask).size(px(18.0 * UI_SCALE)))
+}
+
 pub fn plugins_button(theme: SpaceTheme) -> impl IntoElement {
     div()
         .id("plugins-button")

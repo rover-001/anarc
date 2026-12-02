@@ -298,6 +298,7 @@ Both MCP surfaces expose the same tool names and JSON schemas on Linux and Windo
 | `Ctrl+Alt+R` | Reader mode |
 | `Ctrl+=` / `-` / `0` | Zoom in / out / reset |
 | `Ctrl+Shift+B` | Toggle Shield for the active tab |
+| `Ctrl+Shift+N` | Toggle incognito mode (private tab in the top-right toolbar) |
 
 
 ## Configuration

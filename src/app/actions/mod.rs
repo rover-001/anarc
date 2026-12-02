@@ -58,26 +58,6 @@ pub(in crate::app) fn reorder_by_id<T>(
     }
 }
 
-#[cfg(test)]
-mod reorder_tests {
-    use super::reorder_by_id;
-
-    #[test]
-    fn reorder_by_id_moves_items_before_and_after_target() {
-        let mut items = vec!["work", "shows", "discord", "learn"];
-        assert!(reorder_by_id(&mut items, "learn", "work", false, |s| *s));
-        assert_eq!(items, vec!["learn", "work", "shows", "discord"]);
-
-        assert!(reorder_by_id(&mut items, "work", "discord", true, |s| *s));
-        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
-
-        assert!(!reorder_by_id(&mut items, "shows", "shows", false, |s| *s));
-        assert!(!reorder_by_id(&mut items, "missing", "shows", false, |s| *s));
-        assert!(!reorder_by_id(&mut items, "shows", "missing", false, |s| *s));
-        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
-    }
-}
-
 impl Anarc {
     pub(crate) fn plugin_rows(&self) -> Vec<crate::plugin::PluginRow> {
         self.plugins.rows()
@@ -707,6 +687,14 @@ impl Anarc {
     pub(crate) fn active_tab_id(&self) -> &str {
         self.active_space().active.as_deref().unwrap_or_default()
     }
+    /// True when `tab_id` belongs to an off-the-record tab. Used to keep
+    /// incognito pages out of history, downloads, and Live Share cookie sync.
+    pub(crate) fn is_tab_incognito(&self, tab_id: &str) -> bool {
+        self.spaces
+            .iter()
+            .flat_map(|space| space.tabs.iter())
+            .any(|tab| tab.id == tab_id && tab.incognito)
+    }
     pub(crate) fn process_agent_requests(&mut self) {
         let requests = self.engine.take_agent_requests();
         for (req, resp_tx) in requests {
@@ -1053,5 +1041,29 @@ pub(crate) fn ensure_live_share_daemon_running() {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::reorder_by_id;
+
+    #[test]
+    fn reorder_by_id_moves_items_before_and_after_target() {
+        let mut items = vec!["work", "shows", "discord", "learn"];
+        assert!(reorder_by_id(&mut items, "learn", "work", false, |s| *s));
+        assert_eq!(items, vec!["learn", "work", "shows", "discord"]);
+
+        assert!(reorder_by_id(&mut items, "work", "discord", true, |s| *s));
+        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
+
+        assert!(!reorder_by_id(&mut items, "shows", "shows", false, |s| *s));
+        assert!(!reorder_by_id(&mut items, "missing", "shows", false, |s| {
+            *s
+        }));
+        assert!(!reorder_by_id(&mut items, "shows", "missing", false, |s| {
+            *s
+        }));
+        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
     }
 }

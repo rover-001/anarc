@@ -411,10 +411,30 @@ pub(super) fn parse_wait_op(s: &str) -> Result<Option<ActionOp>, String> {
         }
     } else if let Ok(ms) = w.parse::<u64>() {
         WaitCondition::Millis(ms)
+    } else if let Some(cond_op) = parse_named_wait_condition(w) {
+        cond_op
     } else {
         WaitCondition::Text(unquote(w))
     };
     Ok(Some(ActionOp::Wait { condition }))
+}
+
+fn parse_named_wait_condition(w: &str) -> Option<WaitCondition> {
+    let args = split_shell_args(w);
+    let cond = args.first()?.to_ascii_lowercase();
+    if !matches!(
+        cond.as_str(),
+        "text_appears" | "text_disappears" | "selector_appears" | "selector_disappears"
+    ) {
+        return None;
+    }
+    let target = args.get(1)?.clone();
+    let timeout_ms = args.get(2).and_then(|s| s.parse::<u64>().ok());
+    Some(WaitCondition::Condition {
+        condition: cond,
+        target,
+        timeout_ms,
+    })
 }
 
 pub(super) fn parse_semantic_op(s: &str) -> Result<Option<ActionOp>, String> {

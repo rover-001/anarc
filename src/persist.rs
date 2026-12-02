@@ -98,6 +98,35 @@ pub fn load_state() -> Option<AppState> {
     }
 }
 
+/// Incognito tabs live only for the current session. Strip them (and any split
+/// rows referring to them) from the on-disk snapshot so neither their URLs nor
+/// their presence survives a restart.
+fn without_incognito_tabs(space: &Space) -> Space {
+    if !space.tabs.iter().any(|tab| tab.incognito) {
+        return space.clone();
+    }
+    let mut cleaned = space.clone();
+    cleaned.tabs.retain(|tab| !tab.incognito);
+    if cleaned
+        .active
+        .as_deref()
+        .is_some_and(|id| space.tabs.iter().any(|tab| tab.incognito && tab.id == id))
+    {
+        cleaned.active = cleaned.tabs.last().map(|tab| tab.id.clone());
+    }
+    if let Some(split) = cleaned.split.as_mut() {
+        let removed = |id: &str| space.tabs.iter().any(|tab| tab.incognito && tab.id == id);
+        if removed(&split.first)
+            || removed(&split.second)
+            || split.third.as_deref().is_some_and(removed)
+            || split.fourth.as_deref().is_some_and(removed)
+        {
+            cleaned.split = None;
+        }
+    }
+    cleaned
+}
+
 pub fn save_state(
     spaces: &[Space],
     active_space: &str,
@@ -109,7 +138,7 @@ pub fn save_state(
         let _ = fs::create_dir_all(parent);
     }
     let state = AppState {
-        spaces: spaces.to_vec(),
+        spaces: spaces.iter().map(without_incognito_tabs).collect(),
         active_space: active_space.to_string(),
         sidebar_width,
         sidebar_collapsed,
@@ -125,6 +154,31 @@ pub fn save_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incognito_tabs_are_stripped_from_the_saved_snapshot() {
+        let mut space = Space::new("personal", "Personal", "star", 0x0000ff);
+        let normal = crate::model::Tab::new("tab-1", "Normal", "https://example.com");
+        let mut private = crate::model::Tab::new("tab-2", "Private", "https://secret.test");
+        private.incognito = true;
+        space.tabs.push(normal.clone());
+        space.tabs.push(private);
+        space.active = Some("tab-2".into());
+        space.split = Some(crate::model::SplitPair::new("tab-1".into(), "tab-2".into()));
+
+        let cleaned = without_incognito_tabs(&space);
+        assert_eq!(
+            cleaned
+                .tabs
+                .iter()
+                .map(|tab| tab.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![normal.id.as_str()]
+        );
+        assert_eq!(cleaned.active.as_deref(), Some("tab-1"));
+        assert!(cleaned.split.is_none());
+        assert_eq!(space.tabs.len(), 2);
+    }
 
     #[test]
     fn download_record_serde_round_trip() {

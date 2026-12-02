@@ -180,8 +180,8 @@ pub fn execute_find(registry: &RefRegistry, query: &str) -> String {
     lines.join("\n")
 }
 
-pub fn build_indexer_injection_script() -> &'static str {
-    INDEXER_JS
+pub fn wrap_with_indexer(call: &str) -> String {
+    format!("if (typeof window.__anarc_index !== 'function') {{ {INDEXER_JS} }} {call}")
 }
 
 pub fn build_see_call_script(scope: &str) -> String {
@@ -190,43 +190,39 @@ pub fn build_see_call_script(scope: &str) -> String {
 
 pub fn build_see_call_script_with_len(scope: &str, max_name_len: Option<usize>) -> String {
     let len_arg = max_name_len.map(|l| format!(", {l}")).unwrap_or_default();
-    format!(
-        "if (typeof window.__anarc_index !== 'function') {{ {INDEXER_JS} }} window.__anarc_index({}{len_arg});",
+    wrap_with_indexer(&format!(
+        "window.__anarc_index({}{len_arg});",
         serde_json::json!(scope)
-    )
+    ))
 }
 
 pub fn build_read_call_script(mode: &str, max: usize) -> String {
-    format!(
-        "{INDEXER_JS} window.__anarc_read({}, {max});",
+    wrap_with_indexer(&format!(
+        "window.__anarc_read({}, {max});",
         serde_json::json!(mode)
-    )
+    ))
 }
 
 /// Read a resolved ref's element text; fall back to whole-page extraction when
 /// the DOM path no longer resolves (e.g. a SPA swapped the view).
 pub fn build_read_ref_call_script(path: &str, mode: &str, max: usize, x: i32, y: i32) -> String {
-    format!(
-        "{INDEXER_JS} (function() {{ \
+    wrap_with_indexer(&format!(
+        "(function() {{ \
          var text = window.__anarc_read_ref({}, {max}, {x}, {y}); \
          return text || window.__anarc_read({}, {max}); }})();",
         serde_json::json!(path),
         serde_json::json!(mode)
-    )
+    ))
 }
 
 pub fn build_stable_call_script(ms: u64) -> String {
-    format!(
-        "{} window.__anarc_wait_stable({ms});",
-        build_indexer_injection_script()
-    )
+    wrap_with_indexer(&format!("window.__anarc_wait_stable({ms});"))
 }
 
 pub fn build_stream_call_script(quiescent_ms: u64, max_timeout_ms: u64) -> String {
-    format!(
-        "{} window.__anarc_wait_stream({quiescent_ms}, {max_timeout_ms});",
-        build_indexer_injection_script()
-    )
+    wrap_with_indexer(&format!(
+        "window.__anarc_wait_stream({quiescent_ms}, {max_timeout_ms});"
+    ))
 }
 
 #[cfg(test)]

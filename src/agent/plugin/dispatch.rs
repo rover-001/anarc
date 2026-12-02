@@ -116,6 +116,7 @@ pub(crate) fn handle_agent_request(
                 return;
             }
             if !app.engine.agent_browser_pending(&target) {
+                let incognito = app.is_tab_incognito(&target);
                 let url = if url.is_empty() || url == "lumen://welcome" {
                     "about:blank"
                 } else {
@@ -123,7 +124,7 @@ pub(crate) fn handle_agent_request(
                 };
                 if let Err(error) = app
                     .engine
-                    .ensure_browser(&space_id, &target, url, 768, 512, 0, 0.0)
+                    .ensure_browser(&space_id, &target, url, 768, 512, 0, 0.0, incognito)
                 {
                     eprintln!("anarc-agent: wake {target:?} failed: {error}");
                     note_error(ErrorCode::Other);
@@ -149,6 +150,7 @@ pub(crate) fn handle_agent_request(
             AgentRequest::Read { .. }
                 | AgentRequest::See { .. }
                 | AgentRequest::Find { .. }
+                | AgentRequest::Scroll { .. }
                 | AgentRequest::Eval { .. }
                 | AgentRequest::SetValue { .. }
                 | AgentRequest::WaitFor { .. }
@@ -471,6 +473,33 @@ pub(crate) fn handle_agent_request(
             let target_tab = tab_id.unwrap_or_else(|| app.active_tab_id().to_string());
             super::super::act::execute_dsl(app, &target_tab, &parsed_ops, delay_ms, resp_tx);
         }
+        AgentRequest::Scroll {
+            tab_id,
+            direction,
+            amount,
+            target,
+        } => {
+            let target_tab = tab_id.unwrap_or_else(|| app.active_tab_id().to_string());
+            let dir = match direction
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(d) => d.to_ascii_lowercase(),
+                None if target.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
+                    "into_view".to_string()
+                }
+                None => "down".to_string(),
+            };
+            let op = super::super::act::ActionOp::Scroll {
+                direction: super::super::act::ScrollDirection::Custom {
+                    target,
+                    direction: dir,
+                    amount,
+                },
+            };
+            super::super::act::execute_dsl(app, &target_tab, &[op], None, resp_tx);
+        }
         AgentRequest::Shot {
             tab_id,
             target: _,
@@ -649,18 +678,49 @@ pub(crate) fn handle_agent_request(
             let target_tab = tab_id.unwrap_or_else(|| app.active_tab_id().to_string());
             let ms = timeout_ms.unwrap_or(30000);
             let target_str = target.unwrap_or_default();
-            let script = format!(
-                "{} window.__anarc_wait_for({}, {}, {});",
-                super::super::observe::build_indexer_injection_script(),
+            let eval_handle = app.engine.tab_eval_handle(&target_tab);
+            let initial_script = super::super::observe::wrap_with_indexer(&format!(
+                "window.__anarc_wait_for({}, {}, {});",
                 serde_json::json!(condition),
                 serde_json::json!(target_str),
                 ms
-            );
-            let eval_rx = app.engine.evaluate(&target_tab, &script);
+            ));
+            let eval_rx = app.engine.evaluate(&target_tab, &initial_script);
             std::thread::Builder::new()
                 .name("anarc-wait-worker".into())
                 .spawn(move || {
-                    let raw_res = futures_lite::future::block_on(async { eval_rx.recv().await });
+                    let started = std::time::Instant::now();
+                    let deadline = started + std::time::Duration::from_millis(ms);
+                    let mut rx = eval_rx;
+                    let raw_res = loop {
+                        let res = futures_lite::future::block_on(async { rx.recv().await });
+                        let is_nav_abort = matches!(
+                            &res,
+                            Ok(Err(e))
+                                if e.contains("navigated")
+                                    || e.contains("Execution context")
+                                    || e.contains("Cannot find context")
+                        );
+                        if is_nav_abort
+                            && let Some(ref handle) = eval_handle
+                            && std::time::Instant::now() < deadline
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(150));
+                            let remaining_ms = deadline
+                                .saturating_duration_since(std::time::Instant::now())
+                                .as_millis()
+                                .max(100) as u64;
+                            let retry_script = super::super::observe::wrap_with_indexer(&format!(
+                                "window.__anarc_wait_for({}, {}, {});",
+                                serde_json::json!(condition),
+                                serde_json::json!(target_str),
+                                remaining_ms
+                            ));
+                            rx = handle.evaluate(&retry_script);
+                            continue;
+                        }
+                        break res;
+                    };
                     match raw_res {
                         Ok(Ok(s)) => {
                             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&s) {
@@ -726,18 +786,19 @@ pub(crate) fn handle_agent_request(
                         std::time::Instant::now() + std::time::Duration::from_millis(wait);
                     loop {
                         let records = poller();
-                        let has_active = records
-                            .iter()
-                            .any(|r| download_matches_query(r, query.as_deref()) && !r.complete && !r.canceled);
-                        let has_complete = records
-                            .iter()
-                            .any(|r| download_matches_query(r, query.as_deref()) && (r.complete || r.canceled));
+                        let has_active = records.iter().any(|r| {
+                            download_matches_query(r, query.as_deref())
+                                && !r.complete
+                                && !r.canceled
+                        });
+                        let has_complete = records.iter().any(|r| {
+                            download_matches_query(r, query.as_deref())
+                                && (r.complete || r.canceled)
+                        });
                         if (!has_active && has_complete) || std::time::Instant::now() >= deadline {
-                            let _ = resp_tx.try_send(AgentResponse::success(format_downloads_list(
-                                &records,
-                                max_items,
-                                query.as_deref(),
-                            )));
+                            let _ = resp_tx.try_send(AgentResponse::success(
+                                format_downloads_list(&records, max_items, query.as_deref()),
+                            ));
                             return;
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -768,7 +829,11 @@ fn download_matches_query(record: &crate::engine::DownloadRecord, query: Option<
         return true;
     };
     let q_lower = q.to_lowercase();
-    record.path.to_string_lossy().to_lowercase().contains(&q_lower)
+    record
+        .path
+        .to_string_lossy()
+        .to_lowercase()
+        .contains(&q_lower)
         || record.url.to_lowercase().contains(&q_lower)
 }
 

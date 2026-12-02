@@ -520,6 +520,7 @@ fn settings_content(
                     ("Ctrl + K", "Command palette"),
                     ("Ctrl + S", "Toggle sidebar"),
                     ("Ctrl + Shift + B", "Toggle site shield"),
+                    ("Ctrl + Shift + N", "Toggle incognito mode"),
                     ("Ctrl + Alt + R", "Reader mode"),
                     ("Ctrl + = / − / 0", "Zoom in / out / reset"),
                 ],

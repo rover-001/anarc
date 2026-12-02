@@ -226,20 +226,6 @@ fn grid_columns(grid_width: f32) -> u16 {
         .clamp(1.0, 4.0) as u16
 }
 
-#[cfg(test)]
-mod tests {
-    use super::grid_columns;
-
-    #[test]
-    fn plugin_grid_shrinks_columns_on_narrow_windows() {
-        assert_eq!(grid_columns(0.0), 1);
-        assert_eq!(grid_columns(250.0), 1);
-        assert_eq!(grid_columns(400.0), 2);
-        assert_eq!(grid_columns(600.0), 3);
-        assert_eq!(grid_columns(900.0), 4);
-    }
-}
-
 /// Renders the approved Plugins settings layout using existing theme tokens.
 ///
 /// `on_toggle` receives the plugin id and requested enabled state. The host
@@ -746,5 +732,19 @@ fn runtime_label(status: &RuntimeStatus) -> String {
         RuntimeStatus::Active => "Active".to_owned(),
         RuntimeStatus::Disposed => "Disabled".to_owned(),
         RuntimeStatus::Failed(reason) => format!("Failed: {reason}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grid_columns;
+
+    #[test]
+    fn plugin_grid_shrinks_columns_on_narrow_windows() {
+        assert_eq!(grid_columns(0.0), 1);
+        assert_eq!(grid_columns(250.0), 1);
+        assert_eq!(grid_columns(400.0), 2);
+        assert_eq!(grid_columns(600.0), 3);
+        assert_eq!(grid_columns(900.0), 4);
     }
 }

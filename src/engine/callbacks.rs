@@ -963,10 +963,11 @@ cef::wrap_display_handler! {
                 let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                 state.title = Some(title.clone());
                 let url = state.url.clone();
+                let incognito = state.incognito;
                 state.dirty = true;
                 state.root_dirty = true;
                 drop(state);
-                if let Some(url) = url {
+                if !incognito && let Some(url) = url {
                     crate::history::update_title(&url, &title);
                 }
                 if let Ok(mut events) = self.events.lock() {
@@ -1048,7 +1049,9 @@ cef::wrap_display_handler! {
                         .push(("page.address".to_string(), self.tab_id.clone()));
                 }
                 let new_host = crate::shield::url_host(&page_url);
+                let mut incognito = false;
                 if let Ok(mut state) = self.shared.lock() {
+                    incognito = state.incognito;
                     state.url = Some(page_url.clone());
                     state.current_url = Some(page_url.clone());
                     state.title = None;
@@ -1082,7 +1085,9 @@ cef::wrap_display_handler! {
                 }
                 // SQLite must not run while the shared state mutex is held: the
                 // UI thread takes that lock on every paint wake.
-                crate::history::record_visit(&page_url, "");
+                if !incognito {
+                    crate::history::record_visit(&page_url, "");
+                }
                 // A hidden->visible cycle re-arms CEF's sustained OSR paint
                 // loop. Without it a page can settle at a low frame cadence
                 // even though CEF is idle and able to paint much faster.
@@ -1127,6 +1132,7 @@ cef::wrap_life_span_handler! {
     pub(super) struct LumenLifeSpanHandler {
         events: Arc<Mutex<EngineEvents>>,
         space_id: String,
+        incognito: bool,
         tab_id: String,
         paint_wake: async_channel::Sender<()>,
         close_state: Arc<(Mutex<usize>, Condvar)>,
@@ -1299,6 +1305,7 @@ fn start_popup_browser(
     let tab_id = format!("{}-popup-{serial}", handler.space_id);
     let shared = Arc::new(Mutex::new(new_shared_state(
         &handler.space_id,
+        handler.incognito,
         width,
         height,
         url,
@@ -1315,6 +1322,7 @@ fn start_popup_browser(
     let life_span_handler = LumenLifeSpanHandler::new(
         handler.events.clone(),
         handler.space_id.clone(),
+        handler.incognito,
         tab_id.clone(),
         handler.paint_wake.clone(),
         handler.close_state.clone(),
@@ -1326,8 +1334,11 @@ fn start_popup_browser(
         handler.initial_zoom_level,
         handler.popup_serial.clone(),
     );
-    let download_handler =
-        LumenDownloadHandler::new(handler.events.clone(), handler.paint_wake.clone());
+    let download_handler = LumenDownloadHandler::new(
+        handler.events.clone(),
+        handler.paint_wake.clone(),
+        handler.incognito,
+    );
     let permission_handler = LumenPermissionHandler::new(handler.events.clone());
     let load_handler = LumenLoadHandler::new(
         shared.clone(),
@@ -1460,6 +1471,7 @@ cef::wrap_download_handler! {
     pub(super) struct LumenDownloadHandler {
         events: Arc<Mutex<EngineEvents>>,
         ui_update_wake: async_channel::Sender<()>,
+        incognito: bool,
     }
 
     impl DownloadHandler {
@@ -1502,20 +1514,28 @@ cef::wrap_download_handler! {
                 complete: false,
                 canceled: false,
             };
-            events.plugin_events.push((
-                "download.before".to_string(),
-                format!("{}\n{}", record.path.display(), record.url),
-            ));
-            if events.downloads.len() >= crate::persist::MAX_DOWNLOAD_RECORDS {
-                events.downloads.remove(0);
+            if !self.incognito {
+                events.plugin_events.push((
+                    "download.before".to_string(),
+                    format!("{}\n{}", record.path.display(), record.url),
+                ));
+                if events.downloads.len() >= crate::persist::MAX_DOWNLOAD_RECORDS {
+                    events.downloads.remove(0);
+                }
+                events.downloads.push(record.clone());
+                events.downloads_dirty = true;
+                crate::persist::save_downloads(&events.downloads);
             }
-            events.downloads.push(record.clone());
-            events.downloads_dirty = true;
-            crate::persist::save_downloads(&events.downloads);
             drop(events);
             callback.cont(Some(&cef_path), 0);
-            let _ = self.ui_update_wake.try_send(());
-            eprintln!("Anarc download started: {} -> {}", record.url, record.path.display());
+            if !self.incognito {
+                let _ = self.ui_update_wake.try_send(());
+                eprintln!(
+                    "Anarc download started: {} -> {}",
+                    record.url,
+                    record.path.display()
+                );
+            }
             1
         }
 
@@ -1823,9 +1843,7 @@ fn run_portal_file_picker(
 
     futures_lite::future::block_on(async move {
         if mode == FileDialogMode::SAVE {
-            let mut request = SaveFileRequest::default()
-                .modal(true)
-                .title(dialog_title);
+            let mut request = SaveFileRequest::default().modal(true).title(dialog_title);
             if let Some(path) = default_path.filter(|p| !p.is_empty()) {
                 let p = std::path::Path::new(path);
                 if p.is_dir() {
@@ -1842,11 +1860,13 @@ fn run_portal_file_picker(
                     {
                         request = updated;
                     } else {
-                        request = SaveFileRequest::default()
-                            .modal(true)
-                            .title(dialog_title);
+                        request = SaveFileRequest::default().modal(true).title(dialog_title);
                     }
-                    if let Some(name) = p.file_name().and_then(|n| n.to_str()).filter(|n| !n.is_empty()) {
+                    if let Some(name) = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .filter(|n| !n.is_empty())
+                    {
                         request = request.current_name(name);
                     }
                 }

@@ -38,7 +38,7 @@ impl Engine {
             https_state: Arc::new(Mutex::new(HttpsFirstState::default())),
             panel_packages: crate::plugin::new_panel_registry(),
             popup_serial: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            devtools: Mutex::new(devtools::DevToolsManager::new()),
+            devtools: Arc::new(Mutex::new(devtools::DevToolsManager::new())),
             agent_state: Arc::new(Mutex::new(crate::agent::plugin::AgentState::default())),
             agent_receiver,
         }
@@ -281,9 +281,7 @@ fn ensure_widevine_cdm_seeded(cache_root: &std::path::Path) {
     let mut candidates = Vec::new();
     let config_dir = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
-        });
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
     if let Some(config_dir) = config_dir {
         candidates.push(config_dir.join("chromium/WidevineCdm"));
         candidates.push(config_dir.join("google-chrome/WidevineCdm"));
@@ -350,10 +348,7 @@ mod widevine_tests {
 
     #[test]
     fn seeds_hint_file_from_versioned_widevine_candidate() {
-        let root = std::env::temp_dir().join(format!(
-            "anarc-widevine-test-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("anarc-widevine-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let cache_root = root.join("cef");
         let candidate_base = root.join("chromium/WidevineCdm");

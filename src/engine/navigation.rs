@@ -1,5 +1,28 @@
 use super::*;
 
+#[derive(Clone)]
+pub struct TabEvalHandle {
+    tab_id: String,
+    host: cef::BrowserHost,
+    devtools: Arc<Mutex<devtools::DevToolsManager>>,
+}
+
+impl TabEvalHandle {
+    pub fn evaluate(&self, script: &str) -> async_channel::Receiver<Result<String, String>> {
+        let (tx, rx) = async_channel::bounded(1);
+        let Ok(mut mgr) = self.devtools.lock() else {
+            let _ = tx.try_send(Err("DevTools lock error".into()));
+            return rx;
+        };
+        mgr.evaluate(
+            &self.tab_id,
+            &self.host,
+            script,
+            devtools::DEFAULT_DEVTOOLS_TIMEOUT,
+        )
+    }
+}
+
 fn is_space_key(key: &str) -> bool {
     key == " " || key.eq_ignore_ascii_case("space")
 }
@@ -459,6 +482,16 @@ impl Engine {
             return rx;
         };
         mgr.evaluate(tab_id, &host, script, devtools::DEFAULT_DEVTOOLS_TIMEOUT)
+    }
+
+    pub fn tab_eval_handle(&self, tab_id: &str) -> Option<TabEvalHandle> {
+        let entry = self.browsers.get(tab_id)?;
+        let host = entry.browser.host()?;
+        Some(TabEvalHandle {
+            tab_id: tab_id.to_owned(),
+            host,
+            devtools: Arc::clone(&self.devtools),
+        })
     }
 
     pub fn devtools(

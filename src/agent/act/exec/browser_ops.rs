@@ -10,6 +10,18 @@ use crate::agent::policy::{NavigationCheck, PolicyConfig, check_navigation_polic
 fn open_tab_with_url(app: &mut crate::app::Anarc, url: &str) -> String {
     app.add_tab();
     let id = app.active_tab_id().to_owned();
+    let space_id = app.active_space().id.clone();
+    let incognito = app
+        .active_space()
+        .tabs
+        .iter()
+        .find(|t| t.id == id)
+        .is_some_and(|t| t.incognito);
+    if !app.engine.has_browser(&id) && !app.engine.agent_browser_pending(&id) {
+        let _ = app
+            .engine
+            .ensure_browser(&space_id, &id, url, 768, 512, 0, 0.0, incognito);
+    }
     app.engine.navigate(&id, url);
     if let Some(tab) = app.active_space_mut().tabs.iter_mut().find(|t| t.id == id) {
         tab.url = url.to_owned();
@@ -85,12 +97,12 @@ pub(super) fn execute_tab_action(
             let id = resolve_tab_target(app, Some(target))?;
             app.activate_tab_in_active_space(&id);
             let space_id = app.active_space().id.clone();
-            let url = app
+            let (url, incognito) = app
                 .active_space()
                 .tabs
                 .iter()
                 .find(|t| t.id == id)
-                .map(|t| t.url.clone())
+                .map(|t| (t.url.clone(), t.incognito))
                 .unwrap_or_default();
             if !app.engine.has_browser(&id) && !app.engine.agent_browser_pending(&id) {
                 let wake_url = if url.is_empty() || url == "lumen://welcome" {
@@ -100,7 +112,7 @@ pub(super) fn execute_tab_action(
                 };
                 let _ = app
                     .engine
-                    .ensure_browser(&space_id, &id, wake_url, 768, 512, 0, 0.0);
+                    .ensure_browser(&space_id, &id, wake_url, 768, 512, 0, 0.0, incognito);
             }
             // Wait for the execution context AND a hydrated DOM. A successful
             // eval alone can still report "loading", which caused `see` to
@@ -194,15 +206,51 @@ pub(super) fn execute_wait_action(
         WaitCondition::Millis(ms) => {
             std::thread::sleep(std::time::Duration::from_millis((*ms).min(30000)))
         }
-        WaitCondition::Idle => std::thread::sleep(std::time::Duration::from_millis(150)),
-        WaitCondition::Text(text) => {
-            let wait_script = format!(
-                "{} window.__anarc_wait_for('text_appears', {}, 8000);",
-                crate::agent::observe::build_indexer_injection_script(),
-                serde_json::json!(text)
-            );
-            let _ = evaluate_action(app, tab_id, &wait_script);
+        WaitCondition::Idle => {
+            let script = "(() => new Promise(r => { \
+                if (document.readyState === 'complete' && (document.body?.innerText.length > 0 || document.querySelectorAll('*').length > 5)) return r('ok'); \
+                let t = setTimeout(() => r('ok'), 2500); \
+                window.addEventListener('load', () => { clearTimeout(t); setTimeout(() => r('ok'), 50); }, { once: true }); \
+            }))()";
+            let _ = evaluate_action(app, tab_id, script);
         }
+        WaitCondition::Text(text) => {
+            run_wait_for_js(app, tab_id, "text_appears", text, 8000)?;
+        }
+        WaitCondition::Condition {
+            condition,
+            target,
+            timeout_ms,
+        } => {
+            run_wait_for_js(app, tab_id, condition, target, timeout_ms.unwrap_or(15000))?;
+        }
+    }
+    Ok(())
+}
+
+fn run_wait_for_js(
+    app: &mut crate::app::Anarc,
+    tab_id: &str,
+    condition: &str,
+    target: &str,
+    timeout_ms: u64,
+) -> Result<(), String> {
+    let wait_script = crate::agent::observe::wrap_with_indexer(&format!(
+        "window.__anarc_wait_for({}, {}, {});",
+        serde_json::json!(condition),
+        serde_json::json!(target),
+        timeout_ms.min(60000)
+    ));
+    let raw = evaluate_action(app, tab_id, &wait_script)?;
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && val.get("ok").and_then(|v| v.as_bool()) == Some(false)
+    {
+        let err = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("wait_for timed out");
+        note_error(ErrorCode::Timeout);
+        return Err(err.to_string());
     }
     Ok(())
 }

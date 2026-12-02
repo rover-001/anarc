@@ -8,9 +8,9 @@ use anarc_telemetry::schema::ErrorCode;
 pub use dom::set_element_value;
 pub use exec::{execute_dsl, take_pending_upload_files};
 pub use parse::parse_dsl;
-pub use types::ActionOp;
 #[cfg(test)]
 pub use types::WaitCondition;
+pub use types::{ActionOp, ScrollDirection};
 
 // Error telemetry records an enum chosen at the failure site. No error text
 // (which can embed page content) is ever passed to the counters.
@@ -520,6 +520,69 @@ mod tests {
                     condition: WaitCondition::Text("Goa".into())
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn test_scroll_and_wait_for_dsl_variants() {
+        let script = r#"
+            scroll down;
+            scroll left;
+            scroll right 400;
+            scroll s1 down 0.5p;
+            scroll css=.modal up;
+            scroll b1;
+            wait_for selector_appears "h1" 5000;
+            wait text_disappears "Loading...";
+        "#;
+        assert_eq!(
+            parse_dsl(script),
+            Ok(vec![
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Down
+                },
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Left
+                },
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Custom {
+                        target: None,
+                        direction: "right".into(),
+                        amount: Some("400".into()),
+                    }
+                },
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Custom {
+                        target: Some("s1".into()),
+                        direction: "down".into(),
+                        amount: Some("0.5p".into()),
+                    }
+                },
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Custom {
+                        target: Some("css=.modal".into()),
+                        direction: "up".into(),
+                        amount: None,
+                    }
+                },
+                ActionOp::Scroll {
+                    direction: ScrollDirection::Ref("b1".into())
+                },
+                ActionOp::Wait {
+                    condition: WaitCondition::Condition {
+                        condition: "selector_appears".into(),
+                        target: "h1".into(),
+                        timeout_ms: Some(5000),
+                    }
+                },
+                ActionOp::Wait {
+                    condition: WaitCondition::Condition {
+                        condition: "text_disappears".into(),
+                        target: "Loading...".into(),
+                        timeout_ms: None,
+                    }
+                },
+            ])
         );
     }
 }

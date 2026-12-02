@@ -110,6 +110,7 @@ pub(super) struct PeekState {
     pub(super) space_id: String,
     pub(super) title: String,
     pub(super) url: String,
+    pub(super) incognito: bool,
 }
 
 #[derive(Clone)]

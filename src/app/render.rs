@@ -152,11 +152,13 @@ impl Render for Anarc {
                                     let is_host_tab = this.spaces.iter().any(|s| {
                                         s.id != "shared-space"
                                             && !s.peer_ips.is_empty()
-                                            && s.tabs.iter().any(|t| t.id == tab_id)
+                                            && s.tabs.iter().any(|t| t.id == tab_id && !t.incognito)
                                     });
-                                    if is_host_tab {
+                                    if this.is_tab_incognito(tab_id) {
+                                        // Private pages never join Live Share.
+                                    } else if is_host_tab {
                                         this.sync_host_cookies_if_needed(false);
-                                    } else if this.spaces.iter().any(|s| s.id == "shared-space" && s.tabs.iter().any(|t| t.id == tab_id)) {
+                                    } else if this.spaces.iter().any(|s| s.id == "shared-space" && s.tabs.iter().any(|t| t.id == tab_id && !t.incognito)) {
                                         let cookies_file = crate::paths::config_dir().join("shared-cookies.json");
                                         if cookies_file.is_file()
                                             && let Ok(content) = std::fs::read_to_string(&cookies_file)
@@ -212,7 +214,9 @@ impl Render for Anarc {
                                 let active = this.active_tab_id().to_owned();
                                 this.engine.set_visible(&active);
                                 this.active_zoom_target = None;
-                                if this.active_space().id == "shared-space" {
+                                if this.active_space().id == "shared-space"
+                                    && !this.is_tab_incognito(&active)
+                                {
                                     let cookies_file = crate::paths::config_dir().join("shared-cookies.json");
                                     if cookies_file.is_file()
                                         && let Ok(content) = std::fs::read_to_string(&cookies_file)
@@ -649,6 +653,7 @@ impl Render for Anarc {
                     &[active_tab_id_string.as_str()],
                     crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
                 );
+                let active_incognito = self.is_tab_incognito(&active_tab_id_string);
                 if let Err(error) = self.engine.ensure_browser(
                     &active_space_id,
                     &active_tab_id_string,
@@ -662,6 +667,7 @@ impl Render for Anarc {
                         .unwrap_or_else(|| {
                             visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
                         }),
+                    active_incognito,
                 ) {
                     eprintln!("Anarc CEF browser creation failed: {error}");
                 }
@@ -673,10 +679,10 @@ impl Render for Anarc {
                         .tabs
                         .iter()
                         .find(|tab| &tab.id == id)
-                        .map(|tab| (id.clone(), tab.url.clone(), *width, *height))
+                        .map(|tab| (id.clone(), tab.url.clone(), *width, *height, tab.incognito))
                 })
                 .collect::<Vec<_>>();
-            for (tab_id, url, width, height) in &pane_browsers {
+            for (tab_id, url, width, height, incognito) in &pane_browsers {
                 if !self.engine.has_browser(tab_id)
                     && url != "lumen://welcome"
                     && url != "about:blank"
@@ -701,12 +707,13 @@ impl Render for Anarc {
                             .unwrap_or_else(|| {
                                 visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
                             }),
+                        *incognito,
                     ) {
                         eprintln!("Anarc split browser creation failed: {error}");
                     }
                 }
             }
-            for (tab_id, _, width, height) in &pane_browsers {
+            for (tab_id, _, width, height, _) in &pane_browsers {
                 let (resize_width, resize_height) = self
                     .resize_drag
                     .frozen_size(tab_id)
@@ -812,6 +819,7 @@ impl Render for Anarc {
                 layout.viewport_h,
                 0xFFFFFFFF,
                 zoom,
+                peek.incognito,
             ) {
                 eprintln!("Anarc peek browser creation failed: {error}");
             }
@@ -1224,9 +1232,7 @@ impl Anarc {
                 let (image, cursor) = self
                     .engine
                     .take_viewport_frame(pane_tab, &mut retired_images);
-                let popup = self
-                    .engine
-                    .take_popup_frame(pane_tab, &mut retired_images);
+                let popup = self.engine.take_popup_frame(pane_tab, &mut retired_images);
                 let viewport = match pane_index {
                     1 => &self.second_web_viewport,
                     2 => &self.third_web_viewport,
@@ -1250,9 +1256,7 @@ impl Anarc {
             let (image, cursor) = self
                 .engine
                 .take_viewport_frame(peek_id, &mut retired_images);
-            let popup = self
-                .engine
-                .take_popup_frame(peek_id, &mut retired_images);
+            let popup = self.engine.take_popup_frame(peek_id, &mut retired_images);
             self.peek_web_viewport.update(cx, |viewport, cx| {
                 let mut changed = viewport.set_content(
                     peek_id.to_owned(),

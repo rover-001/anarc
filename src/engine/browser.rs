@@ -1,5 +1,10 @@
 use super::*;
 
+/// All private tabs share one CEF request context with an empty cache path.
+/// CEF treats that as off-the-record: in-memory caches only, no disk profile.
+pub(super) const INCOGNITO_CONTEXT_KEY: &str = "__anarc_incognito__";
+pub type PopupFrame = (Arc<RenderImage>, (i32, i32, i32, i32));
+
 impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_browser(
@@ -11,6 +16,7 @@ impl Engine {
         height: i32,
         background_color: u32,
         initial_zoom_level: f64,
+        incognito: bool,
     ) -> Result<(), String> {
         if !self.initialized {
             return Ok(());
@@ -26,6 +32,7 @@ impl Engine {
         if !self.browsers.contains_key(id) && !self.pending_browsers.contains_key(id) {
             let shared = Arc::new(Mutex::new(new_shared_state(
                 space_id,
+                incognito,
                 width,
                 height,
                 url,
@@ -42,6 +49,7 @@ impl Engine {
             let life_span_handler = LumenLifeSpanHandler::new(
                 self.events.clone(),
                 space_id.to_owned(),
+                incognito,
                 id.to_owned(),
                 self.ui_update_wake.clone(),
                 self.close_state.clone(),
@@ -53,8 +61,11 @@ impl Engine {
                 initial_zoom_level,
                 self.popup_serial.clone(),
             );
-            let download_handler =
-                LumenDownloadHandler::new(self.events.clone(), self.ui_update_wake.clone());
+            let download_handler = LumenDownloadHandler::new(
+                self.events.clone(),
+                self.ui_update_wake.clone(),
+                incognito,
+            );
             let permission_handler = LumenPermissionHandler::new(self.events.clone());
             let load_handler = LumenLoadHandler::new(
                 shared.clone(),
@@ -94,25 +105,37 @@ impl Engine {
             window_info.runtime_style = cef::RuntimeStyle::ALLOY;
             let start_url = CefString::from(url);
 
-            let effective_space = space_id;
+            let context_key = if incognito {
+                INCOGNITO_CONTEXT_KEY
+            } else {
+                space_id
+            };
 
-            if !self.contexts.contains_key(effective_space) {
-                let cache_dir = crate::paths::profile_dir(effective_space);
-                let _ = std::fs::create_dir_all(&cache_dir);
-
-                let settings = RequestContextSettings {
-                    cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
-                    persist_session_cookies: 1,
-                    ..Default::default()
+            if !self.contexts.contains_key(context_key) {
+                let settings = if incognito {
+                    // Empty cache path is CEF's off-the-record mode.
+                    RequestContextSettings {
+                        cache_path: CefString::default(),
+                        persist_session_cookies: 0,
+                        ..Default::default()
+                    }
+                } else {
+                    let cache_dir = crate::paths::profile_dir(space_id);
+                    let _ = std::fs::create_dir_all(&cache_dir);
+                    RequestContextSettings {
+                        cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
+                        persist_session_cookies: 1,
+                        ..Default::default()
+                    }
                 };
 
                 if let Some(ctx) = cef::request_context_create_context(Some(&settings), None) {
                     panel_scheme::register_panel_factory(&ctx, self.panel_packages.clone());
-                    self.contexts.insert(effective_space.to_string(), ctx);
+                    self.contexts.insert(context_key.to_string(), ctx);
                 }
             }
 
-            let request_ctx = self.contexts.get_mut(effective_space);
+            let request_ctx = self.contexts.get_mut(context_key);
 
             // CEF's OSR default is 30 fps, which makes scrolling and animations visibly choppy.
             let browser_settings = BrowserSettings {
@@ -432,7 +455,7 @@ impl Engine {
         &self,
         tab_id: &str,
         retired_images: &mut Vec<Arc<RenderImage>>,
-    ) -> Option<(Arc<RenderImage>, (i32, i32, i32, i32))> {
+    ) -> Option<PopupFrame> {
         self.browsers
             .get(tab_id)
             .and_then(|entry| entry.state.lock().ok())

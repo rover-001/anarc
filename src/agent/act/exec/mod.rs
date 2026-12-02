@@ -35,7 +35,9 @@ pub fn execute_dsl(
 ) {
     let agent_state = app.engine.agent_state();
     let policy_config = PolicyConfig::load();
-    let mut submissions = Vec::new();
+    let mut submissions: Vec<String> = Vec::new();
+    let mut did_navigate = false;
+    let mut did_dom_action = false;
     let (actions, wait_mode) = match ops.split_last() {
         Some((
             ActionOp::Wait {
@@ -94,6 +96,23 @@ pub fn execute_dsl(
         }
         if matches!(
             op,
+            ActionOp::Go { .. } | ActionOp::Back | ActionOp::Fwd | ActionOp::Reload
+        ) {
+            did_navigate = true;
+        } else if matches!(
+            op,
+            ActionOp::Click { .. }
+                | ActionOp::ForceClick { .. }
+                | ActionOp::DomClick { .. }
+                | ActionOp::DblClick { .. }
+                | ActionOp::SemanticClick { .. }
+                | ActionOp::Key { .. }
+                | ActionOp::Submit
+        ) {
+            did_dom_action = true;
+        }
+        if matches!(
+            op,
             ActionOp::Tab { .. } | ActionOp::Space { .. } | ActionOp::Split { .. }
         ) {
             target = app.active_tab_id().to_owned();
@@ -102,6 +121,20 @@ pub fn execute_dsl(
             && index + 1 < actions.len()
         {
             std::thread::sleep(std::time::Duration::from_millis(ms.min(5000)));
+        }
+    }
+    if did_navigate && wait_mode.is_none() {
+        // Give CEF time to commit the navigation so Runtime.evaluate does not
+        // get killed when the previous execution context is torn down.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let ready_script = "(() => document.readyState === 'complete' || (document.readyState === 'interactive' && (document.body?.innerText?.trim().length || 0) > 0))()";
+        for _ in 0..25 {
+            if let Ok(Ok(res)) = app.engine.evaluate(&target, ready_script).recv_blocking()
+                && res == "true"
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
     let count = ops.len();
@@ -117,6 +150,16 @@ pub fn execute_dsl(
             quiescent_ms,
             timeout_ms,
         }) => crate::agent::observe::build_stream_call_script(quiescent_ms, timeout_ms),
+        None if did_dom_action => {
+            let see =
+                crate::agent::observe::wrap_with_indexer("return window.__anarc_index(\"view\");");
+            format!(
+                "(async () => {{ \
+                 await new Promise(r => requestAnimationFrame(() => setTimeout(r, 60))); \
+                 {see} \
+                 }})()"
+            )
+        }
         None => build_see_call_script("view"),
     };
     // DevTools awaits the page promise on its own threads. GPUI can render and process other calls.
@@ -181,7 +224,7 @@ fn execute_single_op(
     op: &ActionOp,
     state_lock: &std::sync::Arc<std::sync::Mutex<super::super::plugin::AgentState>>,
     policy_config: &PolicyConfig,
-    submissions: &mut Vec<&'static str>,
+    submissions: &mut Vec<String>,
 ) -> Result<(), String> {
     match op {
         ActionOp::Click { ref_id } => {
@@ -275,7 +318,7 @@ fn execute_single_op(
         ActionOp::KeyDown { chord } => page_ops::execute_key_edge(app, tab_id, chord, true),
         ActionOp::KeyUp { chord } => page_ops::execute_key_edge(app, tab_id, chord, false),
         ActionOp::Submit => {
-            submissions.push(submit(app, tab_id, policy_config)?);
+            submissions.push(submit(app, tab_id, policy_config)?.to_string());
             Ok(())
         }
         ActionOp::Go { url } => browser_ops::execute_go(app, tab_id, url, policy_config),
@@ -291,33 +334,45 @@ fn execute_single_op(
             app.engine.reload(tab_id, false);
             Ok(())
         }
-        ActionOp::Scroll { direction } => match direction {
-            ScrollDirection::Down => {
-                app.engine.input_scroll(tab_id, 200, 200, 0.0, -300.0);
-                Ok(())
-            }
-            ScrollDirection::Up => {
-                app.engine.input_scroll(tab_id, 200, 200, 0.0, 300.0);
-                Ok(())
-            }
-            ScrollDirection::Top => {
-                app.engine.execute_script(tab_id, "window.scrollTo(0, 0);");
-                Ok(())
-            }
-            ScrollDirection::End => {
-                app.engine
-                    .execute_script(tab_id, "window.scrollTo(0, document.body.scrollHeight);");
-                Ok(())
-            }
-            ScrollDirection::Ref(target_ref) => {
-                let (_cx, cy) = resolve_target_coords(app, target_ref, tab_id, state_lock)?;
-                app.engine.execute_script(
+        ActionOp::Scroll { direction } => {
+            let msg = match direction {
+                ScrollDirection::Down => {
+                    page_ops::execute_scroll(app, tab_id, Some("down"), None, None, state_lock)?
+                }
+                ScrollDirection::Up => {
+                    page_ops::execute_scroll(app, tab_id, Some("up"), None, None, state_lock)?
+                }
+                ScrollDirection::Left => {
+                    page_ops::execute_scroll(app, tab_id, Some("left"), None, None, state_lock)?
+                }
+                ScrollDirection::Right => {
+                    page_ops::execute_scroll(app, tab_id, Some("right"), None, None, state_lock)?
+                }
+                ScrollDirection::Top => {
+                    page_ops::execute_scroll(app, tab_id, Some("top"), None, None, state_lock)?
+                }
+                ScrollDirection::End => {
+                    page_ops::execute_scroll(app, tab_id, Some("end"), None, None, state_lock)?
+                }
+                ScrollDirection::Ref(target_ref) => {
+                    page_ops::execute_scroll(app, tab_id, None, None, Some(target_ref), state_lock)?
+                }
+                ScrollDirection::Custom {
+                    target,
+                    direction,
+                    amount,
+                } => page_ops::execute_scroll(
+                    app,
                     tab_id,
-                    &format!("window.scrollTo(0, {});", cy.saturating_sub(100)),
-                );
-                Ok(())
-            }
-        },
+                    Some(direction),
+                    amount.as_deref(),
+                    target.as_deref(),
+                    state_lock,
+                )?,
+            };
+            submissions.push(msg);
+            Ok(())
+        }
         ActionOp::Hover { ref_id } => {
             let (cx, cy) = resolve_target_coords(app, ref_id, tab_id, state_lock)?;
             app.engine.input_move(tab_id, cx, cy);

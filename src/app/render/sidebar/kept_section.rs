@@ -26,7 +26,10 @@ impl Anarc {
             .filter(|(id, _, _)| {
                 let secondary_split_pane = split_pinned
                     && stored_split_pair.is_some_and(|pair| {
-                        pair.panes().into_iter().skip(1).any(|pane| pane == id.as_str())
+                        pair.panes()
+                            .into_iter()
+                            .skip(1)
+                            .any(|pane| pane == id.as_str())
                     });
                 let is_kept = active_space
                     .tabs

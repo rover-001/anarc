@@ -17,6 +17,11 @@ pub(crate) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         detail: "Action",
     },
     PaletteCommand {
+        id: "toggle-incognito",
+        title: "Toggle incognito mode",
+        detail: "Private browsing",
+    },
+    PaletteCommand {
         id: "reload",
         title: "Reload",
         detail: "Action",
@@ -93,6 +98,10 @@ pub(crate) const SHORTCUT_BINDINGS: &[ShortcutBinding] = &[
     ShortcutBinding {
         key: "ctrl+shift+b",
         action: "toggle-shield",
+    },
+    ShortcutBinding {
+        key: "ctrl+shift+n",
+        action: "toggle-incognito",
     },
     ShortcutBinding {
         key: "ctrl+k",

@@ -252,6 +252,41 @@ fn browser_tab_shortcuts_work_from_focused_address_bar(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
+fn incognito_shortcut_toggles_private_tab_and_keeps_new_tabs_private(
+    cx: &mut gpui::TestAppContext,
+) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+
+    dispatch_test_key(cx, handle, "ctrl-shift-n");
+    view.read_with(cx, |app, _| {
+        assert!(app.is_tab_incognito(app.active_tab_id()));
+        assert_eq!(app.active_space().tabs.len(), 2);
+    });
+
+    dispatch_test_key(cx, handle, "ctrl-t");
+    view.read_with(cx, |app, _| {
+        assert!(app.is_tab_incognito(app.active_tab_id()));
+        assert_eq!(app.active_space().tabs.len(), 3);
+    });
+
+    dispatch_test_key(cx, handle, "ctrl-shift-n");
+    view.read_with(cx, |app, _| {
+        assert!(!app.is_tab_incognito(app.active_tab_id()));
+        assert_eq!(app.active_tab_id(), "tab-1");
+        assert_eq!(app.active_space().tabs.len(), 3);
+    });
+}
+
+#[gpui::test]
 fn plugin_settings_and_extensions_menu_render_without_nested_entity_reads(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -2424,7 +2459,7 @@ fn split_tabs_can_be_pinned_and_focused_from_kept_section(cx: &mut gpui::TestApp
         app.pin_tab("tab-2", true);
         cx.notify();
     });
-    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -2470,7 +2505,7 @@ fn clicking_non_split_tab_does_not_switch_to_stored_split_group(cx: &mut gpui::T
         app.browser_focused = false;
         cx.notify();
     });
-    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -2507,7 +2542,7 @@ fn split_tabs_and_group_can_be_dragged_to_pin(cx: &mut gpui::TestAppContext) {
         app.split_group_expanded = true;
         cx.notify();
     });
-    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -2542,7 +2577,10 @@ fn split_tabs_and_group_can_be_dragged_to_pin(cx: &mut gpui::TestAppContext) {
             .iter()
             .find(|t| t.id == "tab-2")
             .unwrap();
-        assert!(tab2.is_pinned(), "split member tab-2 should be pinned after drag-drop");
+        assert!(
+            tab2.is_pinned(),
+            "split member tab-2 should be pinned after drag-drop"
+        );
         assert!(app.current_split_pair().is_some());
     });
     assert!(
@@ -2600,7 +2638,8 @@ fn split_tabs_and_group_can_be_dragged_to_pin(cx: &mut gpui::TestAppContext) {
         .debug_bounds("split-tab-group")
         .expect("pinned split group should render");
     assert!(
-        group_bounds.top() >= pinned_bounds.top() && group_bounds.bottom() <= pinned_bounds.bottom(),
+        group_bounds.top() >= pinned_bounds.top()
+            && group_bounds.bottom() <= pinned_bounds.bottom(),
         "pinned split group should render inside the kept/pinned section ({group_bounds:?} vs {pinned_bounds:?})"
     );
 }

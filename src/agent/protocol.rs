@@ -27,6 +27,15 @@ pub enum AgentRequest {
         #[serde(default)]
         delay_ms: Option<u64>,
     },
+    Scroll {
+        tab_id: Option<String>,
+        #[serde(default)]
+        direction: Option<String>,
+        #[serde(default)]
+        amount: Option<String>,
+        #[serde(default)]
+        target: Option<String>,
+    },
     Shot {
         tab_id: Option<String>,
         target: Option<String>,
@@ -75,6 +84,7 @@ impl AgentRequest {
             Self::Read { .. } => "read",
             Self::Find { .. } => "find",
             Self::Do { .. } => "do",
+            Self::Scroll { .. } => "scroll",
             Self::Shot { .. } => "shot",
             Self::Eval { .. } => "eval",
             Self::SetValue { .. } => "set_value",
@@ -95,6 +105,7 @@ impl AgentRequest {
             | Self::Read { tab_id, .. }
             | Self::Find { tab_id, .. }
             | Self::Do { tab_id, .. }
+            | Self::Scroll { tab_id, .. }
             | Self::Shot { tab_id, .. }
             | Self::Eval { tab_id, .. }
             | Self::SetValue { tab_id, .. }
@@ -109,6 +120,7 @@ impl AgentRequest {
             | Self::Read { tab_id, .. }
             | Self::Find { tab_id, .. }
             | Self::Do { tab_id, .. }
+            | Self::Scroll { tab_id, .. }
             | Self::Shot { tab_id, .. }
             | Self::Eval { tab_id, .. }
             | Self::SetValue { tab_id, .. }

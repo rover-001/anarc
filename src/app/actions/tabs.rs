@@ -345,7 +345,14 @@ impl Anarc {
         self.reorder_tab_relative(tab_id, anchor, after);
     }
     pub(crate) fn add_tab(&mut self) {
-        crate::agent::telemetry::telemetry().counters.note_tab_opened();
+        let incognito = self.is_tab_incognito(self.active_tab_id());
+        self.add_tab_with_privacy(incognito);
+    }
+
+    fn add_tab_with_privacy(&mut self, incognito: bool) {
+        crate::agent::telemetry::telemetry()
+            .counters
+            .note_tab_opened();
         self.stash_peek();
         self.close_app_page();
         self.plugins_menu_open = false;
@@ -363,13 +370,58 @@ impl Anarc {
             .find(|space| space.id == self.active_space)
             .expect("active space must exist");
         let id = next_tab_id(space);
-        let tab = Tab::new(&id, "New tab", "about:blank");
+        let mut tab = Tab::new(
+            &id,
+            if incognito { "Private tab" } else { "New tab" },
+            "about:blank",
+        );
+        tab.incognito = incognito;
         space.tabs.push(tab);
         space.active = Some(id.clone());
         self.added_tab = Some((self.active_space.clone(), id, Instant::now()));
         self.sidebar_scroll.scroll_to_bottom();
         self.emit_plugin_text("tab.created", self.active_tab_id().to_owned());
         self.save_state();
+    }
+
+    /// Enter or leave private browsing. Entering opens (or focuses) an
+    /// off-the-record tab; leaving focuses the newest normal tab, creating one
+    /// if the space has none. Incognito tabs are never closed implicitly.
+    pub(crate) fn toggle_incognito(&mut self) {
+        self.stash_peek();
+        self.close_app_page();
+        self.plugins_menu_open = false;
+        self.tab_context_menu = None;
+        self.space_context_menu = None;
+        self.folder_context_menu = None;
+        self.web_context_menu = None;
+        self.theme_editor = None;
+        self.show_suggestions = false;
+        self.address_editing = false;
+        self.reset_address_for_tab_change = true;
+        let active_id = self.active_tab_id().to_owned();
+        let target = if self.is_tab_incognito(&active_id) {
+            self.active_space()
+                .tabs
+                .iter()
+                .rev()
+                .find(|tab| !tab.incognito)
+                .map(|tab| tab.id.clone())
+        } else {
+            self.active_space()
+                .tabs
+                .iter()
+                .rev()
+                .find(|tab| tab.incognito)
+                .map(|tab| tab.id.clone())
+        };
+        if let Some(tab_id) = target {
+            self.activate_tab_in_active_space(&tab_id);
+        } else {
+            // No tab of the requested kind exists yet: `false` opens a private
+            // tab, `true` opens a normal one to leave private browsing.
+            self.add_tab_with_privacy(!self.is_tab_incognito(&active_id));
+        }
     }
     pub(crate) fn close_active_tab(&mut self) {
         self.show_suggestions = false;
@@ -845,12 +897,14 @@ impl Anarc {
             return;
         }
         self.close_peek();
+        let incognito = self.is_tab_incognito(&browser_id);
         self.emit_plugin_text("peek.opened", url.clone());
         self.peek = Some(crate::app::state::PeekState {
             id: browser_id,
             space_id: space_id.to_owned(),
             title: super::peek::peek_title_for(&url),
             url,
+            incognito,
         });
         self.peek_focused = false;
         self.save_state();

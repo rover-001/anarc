@@ -71,12 +71,14 @@ impl Anarc {
             self.close_peek();
         }
         let id = self.next_peek_id(space_id);
+        let incognito = self.is_tab_incognito(self.active_tab_id());
         self.emit_plugin_text("peek.opened", url.clone());
         self.peek = Some(PeekState {
             id,
             space_id: space_id.to_owned(),
             title: peek_title_for(&url),
             url,
+            incognito,
         });
         self.peek_focused = false;
     }

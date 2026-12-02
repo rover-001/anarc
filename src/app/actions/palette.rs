@@ -95,6 +95,7 @@ impl Anarc {
                 PaletteAction::NewTab => self.add_tab(),
                 PaletteAction::CloseTab => self.close_active_tab(),
                 PaletteAction::ReopenClosedTab => self.reopen_closed_tab(),
+                PaletteAction::ToggleIncognito => self.toggle_incognito(),
                 PaletteAction::Reload => self.reload_active(false),
                 PaletteAction::FindInPage => {
                     self.show_find = true;

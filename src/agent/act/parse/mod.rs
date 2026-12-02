@@ -75,14 +75,11 @@ fn parse_single_op(raw: &str) -> Result<ActionOp, String> {
         _ => {}
     }
 
+    if s == "scroll" {
+        return Err("missing scroll direction or target. use: do \"scroll down\"".into());
+    }
     if let Some(stripped) = s.strip_prefix("scroll ") {
-        let direction = match stripped.trim() {
-            "down" => ScrollDirection::Down,
-            "up" => ScrollDirection::Up,
-            "top" => ScrollDirection::Top,
-            "end" => ScrollDirection::End,
-            target => ScrollDirection::Ref(target.to_string()),
-        };
+        let direction = parse_scroll_direction(stripped.trim())?;
         return Ok(ActionOp::Scroll { direction });
     }
 
@@ -123,4 +120,48 @@ fn parse_single_op(raw: &str) -> Result<ActionOp, String> {
     }
 
     Err("unknown action. use: see".into())
+}
+
+fn is_scroll_axis_dir(s: &str) -> bool {
+    matches!(
+        s.to_ascii_lowercase().as_str(),
+        "down" | "up" | "left" | "right"
+    )
+}
+
+fn parse_scroll_direction(raw: &str) -> Result<ScrollDirection, String> {
+    if raw.is_empty() {
+        return Err("missing scroll direction or target. use: do \"scroll down\"".into());
+    }
+    let args = lexer::split_shell_args(raw);
+    match args.as_slice() {
+        [] => Err("missing scroll direction or target. use: do \"scroll down\"".into()),
+        [single] => match single.to_ascii_lowercase().as_str() {
+            "down" => Ok(ScrollDirection::Down),
+            "up" => Ok(ScrollDirection::Up),
+            "left" => Ok(ScrollDirection::Left),
+            "right" => Ok(ScrollDirection::Right),
+            "top" => Ok(ScrollDirection::Top),
+            "end" | "bottom" => Ok(ScrollDirection::End),
+            _ => Ok(ScrollDirection::Ref(
+                normalize_ref_token(single).to_string(),
+            )),
+        },
+        [first, second] if is_scroll_axis_dir(first) => Ok(ScrollDirection::Custom {
+            target: None,
+            direction: first.to_ascii_lowercase(),
+            amount: Some(second.clone()),
+        }),
+        [target, dir] if is_scroll_axis_dir(dir) => Ok(ScrollDirection::Custom {
+            target: Some(normalize_ref_token(target).to_string()),
+            direction: dir.to_ascii_lowercase(),
+            amount: None,
+        }),
+        [target, dir, amount] if is_scroll_axis_dir(dir) => Ok(ScrollDirection::Custom {
+            target: Some(normalize_ref_token(target).to_string()),
+            direction: dir.to_ascii_lowercase(),
+            amount: Some(amount.clone()),
+        }),
+        _ => Ok(ScrollDirection::Ref(normalize_ref_token(raw).to_string())),
+    }
 }

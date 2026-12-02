@@ -75,9 +75,7 @@ impl Render for SpaceDragGhost {
             .pl(self.pointer_offset.x - half_size)
             .pt(self.pointer_offset.y - half_size)
             .child(crate::ui::space_switcher::space_dock_icon_button(
-                &self.icon,
-                true,
-                self.theme,
+                &self.icon, true, self.theme,
             ))
     }
 }

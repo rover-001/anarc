@@ -4,7 +4,9 @@
 use anarc_telemetry::config::{ConsentState, TelemetryConfig};
 use anarc_telemetry::counters::plugin_id_from_name;
 use anarc_telemetry::rollup::RollupStore;
-use anarc_telemetry::schema::{Arch as CpuArch, Distro, GpuBackend, Ping, SCHEMA_VERSION, ping_json};
+use anarc_telemetry::schema::{
+    Arch as CpuArch, Distro, GpuBackend, Ping, SCHEMA_VERSION, ping_json,
+};
 use anarc_telemetry::sender::{HttpTransport, INGEST_URL, SendGate, send_ping};
 use anarc_telemetry::{Counters, now_day};
 use std::path::PathBuf;

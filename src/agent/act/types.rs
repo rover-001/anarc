@@ -2,9 +2,16 @@
 pub enum ScrollDirection {
     Down,
     Up,
+    Left,
+    Right,
     Top,
     End,
     Ref(String),
+    Custom {
+        target: Option<String>,
+        direction: String,
+        amount: Option<String>,
+    },
 }
 
 /// Tab actions for the agent DSL. `Favorite`/`Unfavorite` are aliases of
@@ -32,9 +39,17 @@ pub enum SplitAction {
 pub enum WaitCondition {
     Idle,
     Stable(u64),
-    Stream { quiescent_ms: u64, timeout_ms: u64 },
+    Stream {
+        quiescent_ms: u64,
+        timeout_ms: u64,
+    },
     Millis(u64),
     Text(String),
+    Condition {
+        condition: String,
+        target: String,
+        timeout_ms: Option<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -565,7 +565,7 @@ fn live_coords_for_name(app: &crate::app::Anarc, tab_id: &str, name: &str) -> Op
         r#"(() => {{
             const name = {n};
             const all = [];
-            const sel = 'input, textarea, select, button, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=button], [role=option], [role=menuitem], [role=tab], [role=radio], [role=checkbox], [role=switch], [role=listitem], a[href], [aria-label], [title]';
+            const sel = 'input, textarea, select, button, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=button], [role=option], [role=menuitem], [role=tab], [role=radio], [role=checkbox], [role=switch], [role=listitem], [role=row], [role=gridcell], a[href], [aria-label], [title], [tabindex]';
             const walk = root => {{
                 for (const el of root.querySelectorAll(sel)) all.push(el);
                 for (const host of root.querySelectorAll('*')) if (host.shadowRoot) walk(host.shadowRoot);
@@ -603,17 +603,56 @@ fn live_coords_for_name(app: &crate::app::Anarc, tab_id: &str, name: &str) -> Op
 }
 
 /// Cached ref centers go stale the moment an SPA re-renders. Check that the
-/// point still sits on an interactive element before trusting it.
+/// point is on-screen and still sits on an interactive element before trusting it.
 fn coords_still_valid(app: &crate::app::Anarc, tab_id: &str, (x, y): (i32, i32)) -> bool {
+    if x < 0 || y < 0 {
+        return false;
+    }
     let script = format!(
         r#"(() => {{
+            if ({x} >= window.innerWidth || {y} >= window.innerHeight) return false;
             const el = document.elementFromPoint({x}, {y});
-            return !!(el && el.closest('input, textarea, select, button, [contenteditable]:not([contenteditable=false]), [role=textbox], a[href]'));
+            return !!(el && el.closest('input, textarea, select, button, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=button], [role=row], [role=listitem], [role=option], a[href], [tabindex]'));
         }})()"#,
         x = x,
         y = y
     );
     matches!(evaluate_action(app, tab_id, &script).as_deref(), Ok("true"))
+}
+
+fn live_coords_for_dom_path(
+    app: &crate::app::Anarc,
+    tab_id: &str,
+    path: &str,
+    (cx, cy): (i32, i32),
+) -> Option<(i32, i32)> {
+    if path.is_empty() {
+        return None;
+    }
+    let script = format!(
+        r#"(() => {{
+            let nodes = [];
+            try {{ nodes = Array.from(document.querySelectorAll({path})); }} catch (_) {{ return null; }}
+            let best = null, bestD = Infinity;
+            for (const n of nodes) {{
+                const r = n.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                const d = Math.hypot((r.left + r.width / 2) - {cx}, (r.top + r.height / 2) - {cy});
+                if (d < bestD) {{ bestD = d; best = n; }}
+            }}
+            if (!best) return null;
+            best.scrollIntoView({{ behavior: 'instant', block: 'center', inline: 'nearest' }});
+            const r = best.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return null;
+            return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+        }})()"#,
+        path = serde_json::json!(path),
+    );
+    evaluate_action(app, tab_id, &script).ok().and_then(|json| {
+        serde_json::from_str::<Option<(i32, i32)>>(&json)
+            .ok()
+            .flatten()
+    })
 }
 
 pub(super) fn resolve_target_coords(
@@ -726,24 +765,31 @@ pub(super) fn resolve_target_coords(
         return Ok(coords);
     }
 
-    // The cached point moved or vanished. Re-resolve against the live DOM
-    // instead of failing the rest of the batch with "field unavailable".
-    let name = state_lock.lock().ok().and_then(|guard| {
+    // The cached point moved, went off-screen, or vanished. Re-resolve against
+    // the live DOM (by dom_path first, then name) instead of clicking off-screen.
+    let ref_meta = state_lock.lock().ok().and_then(|guard| {
         let registry = guard.registries.get(tab_id)?;
-        let current = registry
+        let el = registry
             .current_elements
             .get(target)
-            .map(|el| el.name.clone());
-        let previous = registry
-            .previous_elements
-            .get(target)
-            .map(|el| el.name.clone());
-        current.filter(|name| !name.is_empty()).or(previous)
+            .or_else(|| registry.previous_elements.get(target))?;
+        Some((el.dom_path().to_string(), el.name.clone(), el.center))
     });
-    if let Some(name) = name
-        && let Some(coords) = live_coords_for_name(app, tab_id, &name.to_lowercase())
+    if let Some((path, name, old_center)) = ref_meta {
+        if let Some(coords) = live_coords_for_dom_path(app, tab_id, &path, old_center) {
+            return Ok(coords);
+        }
+        if !name.is_empty()
+            && let Some(coords) = live_coords_for_name(app, tab_id, &name.to_lowercase())
+        {
+            return Ok(coords);
+        }
+    }
+    if let Ok((x, y)) = cached
+        && (x < 0 || y < 0)
     {
-        return Ok(coords);
+        note_error(ErrorCode::StaleRef);
+        return Err("off-screen or stale ref. use: see".into());
     }
     cached
 }

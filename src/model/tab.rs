@@ -31,6 +31,10 @@ pub struct Tab {
     pub scroll_y: f64,
     #[serde(default)]
     pub state: TabState,
+    /// Private tab: CEF uses an off-the-record request context and the tab is
+    /// never written to spaces.json. Never serialized as `true`.
+    #[serde(default)]
+    pub incognito: bool,
 }
 
 impl Tab {
@@ -49,6 +53,7 @@ impl Tab {
             last_active: 0,
             scroll_y: 0.0,
             state: TabState::Discarded,
+            incognito: false,
         }
     }
 
