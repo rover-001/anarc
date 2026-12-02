@@ -744,6 +744,20 @@ impl Anarc {
             self.engine.navigate(&tab_id, &target_url);
         }
     }
+
+    pub(in crate::app) fn reorder_space_relative(
+        &mut self,
+        space_id: &str,
+        target_id: &str,
+        after: bool,
+    ) {
+        self.space_drag_source_id = None;
+        if super::reorder_by_id(&mut self.spaces, space_id, target_id, after, |s| {
+            s.id.as_str()
+        }) {
+            self.save_state();
+        }
+    }
 }
 
 fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> u32 {

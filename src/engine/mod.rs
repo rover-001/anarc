@@ -722,8 +722,6 @@ cef::wrap_app! {
                 command_line.append_switch_with_value(Some(&name), Some(&value));
                 let has_gpu = has_hardware_gpu();
                 for name in [
-                    "disable-background-networking",
-                    "disable-component-update",
                     "disable-sync",
                     "disable-breakpad",
                     "no-first-run",

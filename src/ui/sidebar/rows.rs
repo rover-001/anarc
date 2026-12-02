@@ -16,6 +16,72 @@ pub(crate) struct TabDrag {
     pub(crate) is_split_group: bool,
 }
 
+/// Payload carried by a sidebar folder ("Spaces" section item) while it is dragged.
+#[derive(Clone)]
+pub(crate) struct FolderDrag {
+    pub(crate) folder_id: String,
+    pub(crate) expanded: bool,
+}
+
+/// Ghost rendered under the pointer while a sidebar folder is dragged.
+pub(crate) struct FolderDragGhost {
+    pub(crate) expanded: bool,
+    pub(crate) pointer_offset: gpui_kit::Point<gpui_kit::Pixels>,
+}
+
+impl Render for FolderDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let half_size = px(15.0 * UI_SCALE);
+        div()
+            .pl(self.pointer_offset.x - half_size)
+            .pt(self.pointer_offset.y - half_size)
+            .child(
+                div()
+                    .size(px(30.0 * UI_SCALE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::new(if self.expanded {
+                            IconName::FolderOpen
+                        } else {
+                            IconName::Folder
+                        })
+                        .size(px(16.0 * UI_SCALE)),
+                    ),
+            )
+    }
+}
+
+/// Payload carried by a bottom-dock space icon while it is dragged.
+#[derive(Clone)]
+pub(crate) struct SpaceDrag {
+    pub(crate) space_id: String,
+    pub(crate) icon: String,
+    pub(crate) theme: visual::SpaceTheme,
+}
+
+/// Ghost rendered under the pointer while a space icon is dragged.
+pub(crate) struct SpaceDragGhost {
+    pub(crate) icon: String,
+    pub(crate) theme: visual::SpaceTheme,
+    pub(crate) pointer_offset: gpui_kit::Point<gpui_kit::Pixels>,
+}
+
+impl Render for SpaceDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let half_size = px(14.0 * UI_SCALE);
+        div()
+            .pl(self.pointer_offset.x - half_size)
+            .pt(self.pointer_offset.y - half_size)
+            .child(crate::ui::space_switcher::space_dock_icon_button(
+                &self.icon,
+                true,
+                self.theme,
+            ))
+    }
+}
+
 /// Ghost rendered under the pointer while a tab is dragged. Titles are
 /// intentionally omitted so long page names never widen the drag image.
 pub(crate) struct TabDragGhost {
@@ -210,6 +276,10 @@ pub(crate) fn section_tab_row(
                         this.kept_drag_hovered_tab = None;
                         this.kept_drag_hover_after = false;
                         this.kept_section_drag_hovered = false;
+                        this.folder_drag_source_id = None;
+                        this.folder_drag_hovered_id = None;
+                        this.folder_drag_hover_after = false;
+                        this.space_drag_source_id = None;
                         cx.notify();
                     })
                     .ok();
@@ -402,6 +472,10 @@ pub(crate) fn kept_tab_box(
                         this.kept_drag_hovered_tab = None;
                         this.kept_drag_hover_after = false;
                         this.kept_section_drag_hovered = false;
+                        this.folder_drag_source_id = None;
+                        this.folder_drag_hovered_id = None;
+                        this.folder_drag_hover_after = false;
+                        this.space_drag_source_id = None;
                         cx.notify();
                     })
                     .ok();

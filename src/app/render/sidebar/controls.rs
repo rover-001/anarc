@@ -222,18 +222,77 @@ impl Anarc {
         for space in &self.spaces {
             let id = space.id.clone();
             let is_active = space.id == active_space_id;
+            let space_theme = visual::theme_for_space(space);
             let icon_btn = space_switcher::space_dock_icon_button(
                 &space.icon,
                 is_active,
-                visual::theme_for_space(space),
+                space_theme,
             );
             let id_right = id.clone();
+            let id_before = id.clone();
+            let id_after = id.clone();
+            let drag_space = SpaceDrag {
+                space_id: id.clone(),
+                icon: space.icon.clone(),
+                theme: space_theme,
+            };
+            let drag_view = cx.weak_entity();
             spaces_dock = spaces_dock.child(
                 div()
                     .id(format!("space-icon-{id}"))
+                    .relative()
                     .cursor_pointer()
                     .active(|style| style.opacity(0.92))
                     .child(icon_btn)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .w(px(10.0 * UI_SCALE))
+                            .h_full()
+                            .on_drop::<SpaceDrag>(cx.listener(
+                                move |this, drag: &SpaceDrag, _, cx| {
+                                    this.reorder_space_relative(&drag.space_id, &id_after, true);
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                    .drag_over::<SpaceDrag>(move |style, _, _, _| {
+                        style.bg(crate::ui::visual::translucent_surface(
+                            theme.surface_hover,
+                            0x40,
+                        ))
+                    })
+                    .on_drop::<SpaceDrag>(cx.listener(move |this, drag: &SpaceDrag, _, cx| {
+                        this.reorder_space_relative(&drag.space_id, &id_before, false);
+                        cx.notify();
+                    }))
+                    .on_drag(
+                        drag_space,
+                        move |drag: &SpaceDrag, pointer_offset, _window, cx: &mut gpui_kit::App| {
+                            drag_view
+                                .update(cx, |this, cx| {
+                                    this.space_drag_source_id = Some(drag.space_id.clone());
+                                    this.folder_drag_source_id = None;
+                                    this.folder_drag_hovered_id = None;
+                                    this.folder_drag_hover_after = false;
+                                    this.kept_drag_source_id = None;
+                                    this.kept_drag_hovered_tab = None;
+                                    this.kept_drag_hover_after = false;
+                                    this.kept_section_drag_hovered = false;
+                                    cx.notify();
+                                })
+                                .ok();
+                            let icon = drag.icon.clone();
+                            let space_theme = drag.theme;
+                            cx.new(|_| SpaceDragGhost {
+                                icon,
+                                theme: space_theme,
+                                pointer_offset,
+                            })
+                        },
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.space_context_menu = None;
                         this.activate_space(&id);

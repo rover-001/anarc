@@ -1624,7 +1624,10 @@ cef::wrap_permission_handler! {
             }
             if let Some(callback) = callback {
                 const CEF_PERMISSION_TYPE_CLIPBOARD: u32 = 16;
-                let result = if (permissions & CEF_PERMISSION_TYPE_CLIPBOARD) != 0 {
+                const CEF_PERMISSION_TYPE_PROTECTED_MEDIA_IDENTIFIER: u32 = 1 << 18;
+                let allowed =
+                    CEF_PERMISSION_TYPE_CLIPBOARD | CEF_PERMISSION_TYPE_PROTECTED_MEDIA_IDENTIFIER;
+                let result = if permissions != 0 && (permissions & !allowed) == 0 {
                     PermissionRequestResult::ACCEPT
                 } else {
                     PermissionRequestResult::DENY

@@ -13,7 +13,16 @@ impl Anarc {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_space = self.active_space();
-        let folders = active_space.folders.clone();
+        let dragging_folder = cx.has_active_drag() && self.folder_drag_source_id.is_some();
+        let dragged_folder_source = self.folder_drag_source_id.as_deref();
+        let hovered_folder_id = self.folder_drag_hovered_id.as_deref();
+        let hovered_after = self.folder_drag_hover_after;
+        let visible_folders: Vec<_> = active_space
+            .folders
+            .iter()
+            .filter(|folder| !(dragging_folder && dragged_folder_source == Some(folder.id.as_str())))
+            .cloned()
+            .collect();
         let mut folders_section = div()
             .id("folders-section")
             .flex_none()
@@ -22,6 +31,12 @@ impl Anarc {
             .flex()
             .flex_col()
             .gap_1()
+            .on_mouse_exit(cx.listener(|this, _, _, cx| {
+                if this.folder_drag_hovered_id.take().is_some() || this.folder_drag_hover_after {
+                    this.folder_drag_hover_after = false;
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .w_full()
@@ -75,7 +90,7 @@ impl Anarc {
                     ),
             );
 
-        for folder in &folders {
+        for (index, folder) in visible_folders.iter().enumerate() {
             let members = tabs
                 .iter()
                 .filter(|(id, _, _)| {
@@ -92,10 +107,47 @@ impl Anarc {
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            folders_section = folders_section.child(render_folder_block(
-                folder,
-                members,
-                active_tab_id,
+            if dragging_folder {
+                let prev_id = index
+                    .checked_sub(1)
+                    .and_then(|i| visible_folders.get(i))
+                    .map(|f| f.id.as_str());
+                let slot_active = (hovered_folder_id == Some(folder.id.as_str()) && !hovered_after)
+                    || (prev_id.is_some() && hovered_folder_id == prev_id && hovered_after);
+                let slot = folder_drop_slot(
+                    format!("before-{}", folder.id),
+                    folder.id.clone(),
+                    false,
+                    slot_active,
+                    theme,
+                    cx,
+                );
+                let block = render_folder_block(folder, members, active_tab_id, theme, cx);
+                folders_section = folders_section.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(slot)
+                        .child(block),
+                );
+            } else {
+                folders_section = folders_section.child(render_folder_block(
+                    folder,
+                    members,
+                    active_tab_id,
+                    theme,
+                    cx,
+                ));
+            }
+        }
+        if dragging_folder && let Some(last_folder) = visible_folders.last() {
+            let slot_active = hovered_folder_id == Some(last_folder.id.as_str()) && hovered_after;
+            folders_section = folders_section.child(folder_drop_slot(
+                format!("after-{}", last_folder.id),
+                last_folder.id.clone(),
+                true,
+                slot_active,
                 theme,
                 cx,
             ));
@@ -115,6 +167,9 @@ fn render_folder_block(
     let toggle_id = folder.id.clone();
     let context_id = folder.id.clone();
     let drop_folder_id = folder.id.clone();
+    let before_folder_id = folder.id.clone();
+    let after_folder_id = folder.id.clone();
+    let drag_folder_id = folder.id.clone();
     let folder_name = folder.name.clone();
     let expanded = folder.expanded;
 
@@ -126,6 +181,7 @@ fn render_folder_block(
         .child(
             div()
                 .id(format!("folder-{folder_id}"))
+                .relative()
                 .w_full()
                 .h(px(visual::TAB_ROW_HEIGHT))
                 .cursor_pointer()
@@ -199,7 +255,106 @@ fn render_folder_block(
                 .on_drop::<TabDrag>(cx.listener(move |this, drag: &TabDrag, _window, cx| {
                     this.move_tab_to_folder(&drag.tab_id, &drop_folder_id);
                     cx.notify();
-                })),
+                }))
+                .child({
+                    let hover_view = cx.weak_entity();
+                    let hover_id = before_folder_id.clone();
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .w_full()
+                        .h(px(visual::TAB_ROW_HEIGHT * 0.5))
+                        .drag_over::<FolderDrag>(move |style, _, _, app| {
+                            hover_view
+                                .update(app, |this, cx| {
+                                    if this.folder_drag_hovered_id.as_deref()
+                                        != Some(hover_id.as_str())
+                                        || this.folder_drag_hover_after
+                                    {
+                                        this.folder_drag_hovered_id = Some(hover_id.clone());
+                                        this.folder_drag_hover_after = false;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                            style
+                        })
+                        .on_drop::<FolderDrag>(cx.listener(
+                            move |this, drag: &FolderDrag, _window, cx| {
+                                this.reorder_folder_relative(
+                                    &drag.folder_id,
+                                    &before_folder_id,
+                                    false,
+                                );
+                                cx.notify();
+                            },
+                        ))
+                })
+                .child({
+                    let hover_view = cx.weak_entity();
+                    let hover_id = after_folder_id.clone();
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .w_full()
+                        .h(px(visual::TAB_ROW_HEIGHT * 0.5))
+                        .drag_over::<FolderDrag>(move |style, _, _, app| {
+                            hover_view
+                                .update(app, |this, cx| {
+                                    if this.folder_drag_hovered_id.as_deref()
+                                        != Some(hover_id.as_str())
+                                        || !this.folder_drag_hover_after
+                                    {
+                                        this.folder_drag_hovered_id = Some(hover_id.clone());
+                                        this.folder_drag_hover_after = true;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                            style
+                        })
+                        .on_drop::<FolderDrag>(cx.listener(
+                            move |this, drag: &FolderDrag, _window, cx| {
+                                this.reorder_folder_relative(
+                                    &drag.folder_id,
+                                    &after_folder_id,
+                                    true,
+                                );
+                                cx.notify();
+                            },
+                        ))
+                })
+                .on_drag(
+                    FolderDrag {
+                        folder_id: drag_folder_id,
+                        expanded,
+                    },
+                    {
+                        let drag_view = cx.weak_entity();
+                        move |drag: &FolderDrag, pointer_offset, _window, cx: &mut gpui_kit::App| {
+                            drag_view
+                                .update(cx, |this, cx| {
+                                    this.folder_drag_source_id = Some(drag.folder_id.clone());
+                                    this.folder_drag_hovered_id = None;
+                                    this.folder_drag_hover_after = false;
+                                    this.space_drag_source_id = None;
+                                    this.kept_drag_source_id = None;
+                                    this.kept_drag_hovered_tab = None;
+                                    this.kept_drag_hover_after = false;
+                                    this.kept_section_drag_hovered = false;
+                                    cx.notify();
+                                })
+                                .ok();
+                            let expanded = drag.expanded;
+                            cx.new(|_| FolderDragGhost {
+                                expanded,
+                                pointer_offset,
+                            })
+                        }
+                    },
+                ),
         );
 
     if expanded && !members.is_empty() {
@@ -253,4 +408,54 @@ fn render_folder_block(
     }
 
     folder_block
+}
+
+fn folder_drop_slot(
+    slot_id: String,
+    anchor: String,
+    after: bool,
+    active: bool,
+    theme: visual::SpaceTheme,
+    cx: &mut Context<Anarc>,
+) -> impl IntoElement + use<> {
+    let hover_view = cx.weak_entity();
+    let hover_anchor = anchor.clone();
+    div()
+        .id(format!("folder-drop-slot-{slot_id}"))
+        .flex_none()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(rgb(theme.border_hover))
+        .drag_over::<FolderDrag>(move |style, _, _, app| {
+            hover_view
+                .update(app, |this, cx| {
+                    if this.folder_drag_hovered_id.as_deref() != Some(hover_anchor.as_str())
+                        || this.folder_drag_hover_after != after
+                    {
+                        this.folder_drag_hovered_id = Some(hover_anchor.clone());
+                        this.folder_drag_hover_after = after;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            style.border_color(rgb(theme.accent))
+        })
+        .on_drop::<FolderDrag>(cx.listener(move |this, drag: &FolderDrag, _window, cx| {
+            this.reorder_folder_relative(&drag.folder_id, &anchor, after);
+            cx.notify();
+        }))
+        .with_spring(
+            format!("folder-drop-slot-height-{slot_id}"),
+            SpringAnimation::new(crate::ui::motion::tab_reorder().config())
+                .to(if active { 1.0 } else { 0.0 })
+                .with_epsilon(0.01),
+            move |slot, progress| {
+                let progress = crate::ui::motion::clamp_percentage(progress);
+                slot.h(px(visual::TAB_ROW_HEIGHT * progress))
+                    .mb(px(4.0 * UI_SCALE * progress))
+                    .opacity(progress)
+            },
+        )
 }

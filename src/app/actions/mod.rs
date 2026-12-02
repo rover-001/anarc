@@ -28,6 +28,56 @@ pub(in crate::app) fn seed_pinned_destination(tab: &mut Tab) {
     }
 }
 
+/// Moves `source_id` before or after `target_id` in `items`, returning `true` if
+/// the order changed.
+pub(in crate::app) fn reorder_by_id<T>(
+    items: &mut Vec<T>,
+    source_id: &str,
+    target_id: &str,
+    after: bool,
+    id_of: impl Fn(&T) -> &str,
+) -> bool {
+    if source_id == target_id {
+        return false;
+    }
+    let Some(source_index) = items.iter().position(|item| id_of(item) == source_id) else {
+        return false;
+    };
+    let item = items.remove(source_index);
+    if let Some(target_index) = items.iter().position(|item| id_of(item) == target_id) {
+        let insert_index = if after {
+            target_index + 1
+        } else {
+            target_index
+        };
+        items.insert(insert_index, item);
+        true
+    } else {
+        items.insert(source_index, item);
+        false
+    }
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::reorder_by_id;
+
+    #[test]
+    fn reorder_by_id_moves_items_before_and_after_target() {
+        let mut items = vec!["work", "shows", "discord", "learn"];
+        assert!(reorder_by_id(&mut items, "learn", "work", false, |s| *s));
+        assert_eq!(items, vec!["learn", "work", "shows", "discord"]);
+
+        assert!(reorder_by_id(&mut items, "work", "discord", true, |s| *s));
+        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
+
+        assert!(!reorder_by_id(&mut items, "shows", "shows", false, |s| *s));
+        assert!(!reorder_by_id(&mut items, "missing", "shows", false, |s| *s));
+        assert!(!reorder_by_id(&mut items, "shows", "missing", false, |s| *s));
+        assert_eq!(items, vec!["learn", "shows", "discord", "work"]);
+    }
+}
+
 impl Anarc {
     pub(crate) fn plugin_rows(&self) -> Vec<crate::plugin::PluginRow> {
         self.plugins.rows()
@@ -291,6 +341,10 @@ impl Anarc {
             kept_drag_hover_after: false,
             kept_drag_source_id: None,
             kept_section_drag_hovered: false,
+            folder_drag_source_id: None,
+            folder_drag_hovered_id: None,
+            folder_drag_hover_after: false,
+            space_drag_source_id: None,
             sidebar_width,
             sidebar_resizing: false,
             sidebar_resize_tracker: ui::motion::VelocityTracker1D::new(),

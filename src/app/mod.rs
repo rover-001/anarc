@@ -8,7 +8,8 @@ pub(crate) use crate::navigation::{
 use crate::settings::url_host;
 use crate::ui::command_palette::{self, PaletteAction, PaletteItem, PaletteTab, PaletteTarget};
 use crate::ui::sidebar::rows::{
-    TabDrag, TabDragGhost, kept_drop_slot, kept_tab_box, section_tab_row, tab_context_menu_position,
+    FolderDrag, FolderDragGhost, SpaceDrag, SpaceDragGhost, TabDrag, TabDragGhost,
+    kept_drop_slot, kept_tab_box, section_tab_row, tab_context_menu_position,
 };
 use crate::ui::split_view::{self, DIVIDER_HIT_WIDTH, DIVIDER_WIDTH};
 use crate::ui::visual::{self, ADDRESS_BAR_HEIGHT, NAV_BUTTON_SIZE, UI_SCALE};

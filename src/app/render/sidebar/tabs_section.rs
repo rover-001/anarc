@@ -17,6 +17,10 @@ fn start_sidebar_tab_drag(
                     this.kept_drag_hovered_tab = None;
                     this.kept_drag_hover_after = false;
                     this.kept_section_drag_hovered = false;
+                    this.folder_drag_source_id = None;
+                    this.folder_drag_hovered_id = None;
+                    this.folder_drag_hover_after = false;
+                    this.space_drag_source_id = None;
                     cx.notify();
                 })
                 .ok();

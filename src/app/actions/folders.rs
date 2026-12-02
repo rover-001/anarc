@@ -31,6 +31,28 @@ impl Anarc {
             self.save_state();
         }
     }
+    pub(in crate::app) fn reorder_folder_relative(
+        &mut self,
+        folder_id: &str,
+        target_id: &str,
+        after: bool,
+    ) {
+        self.folder_drag_source_id = None;
+        self.folder_drag_hovered_id = None;
+        self.folder_drag_hover_after = false;
+        let changed = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == self.active_space)
+            .is_some_and(|space| {
+                super::reorder_by_id(&mut space.folders, folder_id, target_id, after, |f| {
+                    f.id.as_str()
+                })
+            });
+        if changed {
+            self.save_state();
+        }
+    }
     pub(in crate::app) fn remove_tab_from_folder(&mut self, tab_id: &str) {
         let mut changed = false;
         if let Some(space) = self

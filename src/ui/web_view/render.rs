@@ -1045,7 +1045,12 @@ impl Render for WebViewport {
             }
         }
 
-        if cx.has_active_drag() && !peek_mode && !self.fullscreen {
+        let dragging_tab = cx.has_active_drag()
+            && self.parent.upgrade().is_some_and(|app| {
+                let app = app.read(cx);
+                app.folder_drag_source_id.is_none() && app.space_drag_source_id.is_none()
+            });
+        if dragging_tab && !peek_mode && !self.fullscreen {
             viewport = viewport.child(
                 div()
                     .absolute()

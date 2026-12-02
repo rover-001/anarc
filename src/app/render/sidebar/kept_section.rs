@@ -16,7 +16,9 @@ impl Anarc {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_space = self.active_space();
-        let dragging = cx.has_active_drag();
+        let dragging = cx.has_active_drag()
+            && self.folder_drag_source_id.is_none()
+            && self.space_drag_source_id.is_none();
         let dragged_kept_source = self.kept_drag_source_id.as_deref();
         let split_pinned = self.is_split_group_pinned();
         let kept_tabs = tabs
@@ -238,7 +240,11 @@ impl Anarc {
                 style
             })
             .on_mouse_move(cx.listener(|this, _, _, cx| {
-                if cx.has_active_drag() && !this.kept_section_drag_hovered {
+                if cx.has_active_drag()
+                    && this.folder_drag_source_id.is_none()
+                    && this.space_drag_source_id.is_none()
+                    && !this.kept_section_drag_hovered
+                {
                     this.kept_section_drag_hovered = true;
                     cx.notify();
                 }

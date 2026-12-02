@@ -63,6 +63,7 @@ impl Engine {
         let cache_root = crate::paths::cef_root_dir();
         std::fs::create_dir_all(&cache_root)
             .map_err(|error| format!("cannot create CEF cache directory: {error}"))?;
+        ensure_widevine_cdm_seeded(&cache_root);
 
         let current_exe =
             std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("anarc"));
@@ -274,3 +275,108 @@ impl Engine {
             .is_some_and(|mut packages| packages.remove(id).is_some())
     }
 }
+
+#[cfg(target_os = "linux")]
+fn ensure_widevine_cdm_seeded(cache_root: &std::path::Path) {
+    let mut candidates = Vec::new();
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        });
+    if let Some(config_dir) = config_dir {
+        candidates.push(config_dir.join("chromium/WidevineCdm"));
+        candidates.push(config_dir.join("google-chrome/WidevineCdm"));
+        candidates.push(config_dir.join("BraveSoftware/Brave-Browser/WidevineCdm"));
+    }
+    candidates.push(std::path::PathBuf::from("/opt/google/chrome/WidevineCdm"));
+    candidates.push(std::path::PathBuf::from("/usr/lib/chromium/WidevineCdm"));
+    candidates.push(std::path::PathBuf::from(
+        "/usr/lib/chromium-browser/WidevineCdm",
+    ));
+    seed_widevine_cdm_from_candidates(cache_root, &candidates);
+}
+
+#[cfg(target_os = "linux")]
+fn seed_widevine_cdm_from_candidates(
+    cache_root: &std::path::Path,
+    candidates: &[std::path::PathBuf],
+) {
+    let cdm_dir = cache_root.join("WidevineCdm");
+    let hint_file = cdm_dir.join("latest-component-updated-widevine-cdm");
+
+    if let Ok(contents) = std::fs::read_to_string(&hint_file)
+        && let Ok(json) = serde_json::from_str::<serde_json::Value>(&contents)
+        && let Some(path) = json.get("Path").and_then(|v| v.as_str())
+        && std::path::Path::new(path)
+            .join("_platform_specific/linux_x64/libwidevinecdm.so")
+            .is_file()
+    {
+        return;
+    }
+
+    let found_dir = candidates.iter().find_map(|base| {
+        if base
+            .join("_platform_specific/linux_x64/libwidevinecdm.so")
+            .is_file()
+        {
+            return Some(base.clone());
+        }
+        let entries = std::fs::read_dir(base).ok()?;
+        let mut versioned: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && p.join("_platform_specific/linux_x64/libwidevinecdm.so")
+                        .is_file()
+            })
+            .collect();
+        versioned.sort();
+        versioned.pop()
+    });
+
+    if let Some(target_dir) = found_dir
+        && std::fs::create_dir_all(&cdm_dir).is_ok()
+    {
+        let payload = serde_json::json!({ "Path": target_dir.to_string_lossy() });
+        let _ = std::fs::write(&hint_file, payload.to_string());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod widevine_tests {
+    use super::seed_widevine_cdm_from_candidates;
+
+    #[test]
+    fn seeds_hint_file_from_versioned_widevine_candidate() {
+        let root = std::env::temp_dir().join(format!(
+            "anarc-widevine-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cache_root = root.join("cef");
+        let candidate_base = root.join("chromium/WidevineCdm");
+        let cdm_version_dir = candidate_base.join("4.10.3112.0");
+        let lib_dir = cdm_version_dir.join("_platform_specific/linux_x64");
+        std::fs::create_dir_all(&lib_dir).unwrap();
+        std::fs::write(lib_dir.join("libwidevinecdm.so"), b"stub").unwrap();
+
+        seed_widevine_cdm_from_candidates(&cache_root, &[candidate_base]);
+
+        let hint = std::fs::read_to_string(
+            cache_root.join("WidevineCdm/latest-component-updated-widevine-cdm"),
+        )
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&hint).unwrap();
+        assert_eq!(
+            json.get("Path").and_then(|v| v.as_str()),
+            Some(cdm_version_dir.to_string_lossy().as_ref())
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ensure_widevine_cdm_seeded(_cache_root: &std::path::Path) {}
