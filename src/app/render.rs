@@ -552,16 +552,14 @@ impl Render for Anarc {
             let _ = _window.drop_image(retired);
         }
 
+        let displayed_id = self.displayed_tab_id().to_owned();
         let current_tab_url = self
-            .active_space()
-            .tabs
-            .iter()
-            .find(|tab| tab.id == self.active_tab_id())
+            .displayed_tab()
             .map(|tab| tab.url.clone())
             .unwrap_or_default();
         let active_address_tab = (
             self.active_space.clone(),
-            self.active_tab_id().to_owned(),
+            displayed_id.clone(),
             current_tab_url.clone(),
         );
         let address_focused = _window.focused(cx) == Some(self.address.read(cx).focus_handle(cx));
@@ -594,8 +592,6 @@ impl Render for Anarc {
 
         let active_space_id = self.active_space.clone();
         let active_space = self.active_space();
-        #[cfg(not(test))]
-        let active_tab_id = active_space.active.clone();
         let target_theme = self.space_modal.as_ref().map_or_else(
             || visual::theme_for_space(active_space),
             |modal| match &modal.mode {
@@ -623,16 +619,15 @@ impl Render for Anarc {
             .clone()
             .filter(|(_, _, started, _)| started.elapsed() < ui::motion::space_switch().duration());
         #[cfg(not(test))]
-        let active_tab = active_space
-            .tabs
-            .iter()
-            .find(|tab| Some(&tab.id) == active_tab_id.as_ref());
+        let watching_agent = self.is_watching_agent();
         #[cfg(not(test))]
-        let active_tab_id_string = active_tab_id.clone().unwrap_or_default();
+        let active_tab = self.displayed_tab();
+        #[cfg(not(test))]
+        let active_tab_id_string = active_tab.map(|tab| tab.id.clone()).unwrap_or_default();
         #[cfg(not(test))]
         let active_tab_url = active_tab.map(|tab| tab.url.clone()).unwrap_or_default();
         #[cfg(not(test))]
-        let split_pair = self.current_split_pair();
+        let split_pair = (!watching_agent).then(|| self.current_split_pair()).flatten();
 
         #[cfg(not(test))]
         let scale = _window.scale_factor();
@@ -661,6 +656,10 @@ impl Render for Anarc {
         } else {
             (height - visual::active_topbar_height() - CONTENT_BEZEL_BOTTOM).max(100.0) as i32
         };
+        #[cfg(not(test))]
+        {
+            self.last_content_size = (content_w, content_h);
+        }
 
         #[cfg(not(test))]
         if self.engine.is_initialized()
@@ -1204,18 +1203,22 @@ fn consent_button(
 #[cfg(not(test))]
 impl Anarc {
     fn visible_browser_panes(&self) -> (smallvec::SmallVec<[String; 5]>, bool, Option<String>) {
-        let visible_ids = crate::plugins::split_view_enabled()
-            .then(|| self.current_split_pair())
-            .flatten()
-            .map_or_else(
-                || smallvec::smallvec![self.active_tab_id().to_string()],
-                |pair| {
-                    pair.panes()
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect::<smallvec::SmallVec<[String; 5]>>()
-                },
-            );
+        let visible_ids = if self.is_watching_agent() {
+            smallvec::smallvec![self.displayed_tab_id().to_string()]
+        } else {
+            crate::plugins::split_view_enabled()
+                .then(|| self.current_split_pair())
+                .flatten()
+                .map_or_else(
+                    || smallvec::smallvec![self.active_tab_id().to_string()],
+                    |pair| {
+                        pair.panes()
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect::<smallvec::SmallVec<[String; 5]>>()
+                    },
+                )
+        };
         let split_active = visible_ids.len() > 1;
         let peek_id = self.peek.as_ref().map(|peek| peek.id.clone());
         let mut visible_ids = visible_ids;

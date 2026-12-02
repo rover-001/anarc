@@ -36,12 +36,9 @@ impl Anarc {
         // Keep a borrowed view of the active space. Cloning it here also
         // clones every tab and its strings on every browser frame render.
         let active_space = self.active_space();
-        let active_tab_id = active_space.active.clone();
-        let active_tab_id_string = active_tab_id.clone().unwrap_or_default();
-        let active_tab = active_space
-            .tabs
-            .iter()
-            .find(|tab| Some(&tab.id) == active_tab_id.as_ref());
+        let watching_agent = self.is_watching_agent();
+        let active_tab = self.displayed_tab();
+        let active_tab_id_string = active_tab.map(|tab| tab.id.clone()).unwrap_or_default();
         let active_tab_url = active_tab.map(|tab| tab.url.clone()).unwrap_or_default();
         let address_focused = window.focused(cx) == Some(self.address.read(cx).focus_handle(cx));
         let address_value = self.address.read(cx).value().to_string();
@@ -51,7 +48,7 @@ impl Anarc {
             .strip_prefix("https://")
             .unwrap_or(&address_value)
             .to_owned();
-        let split_pair = crate::plugins::split_view_enabled()
+        let split_pair = (!watching_agent && crate::plugins::split_view_enabled())
             .then(|| self.current_split_pair())
             .flatten();
         let layout_preset = visual::active_layout_preset();

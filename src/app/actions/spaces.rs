@@ -147,6 +147,10 @@ impl Anarc {
     }
 
     pub(crate) fn activate_space(&mut self, id: &str) {
+        if self.spaces.iter().any(|space| space.id == id && space.is_agent_space()) {
+            return;
+        }
+        self.watching_agent_tab = None;
         self.close_app_page();
         self.plugins_menu_open = false;
         if self.active_space == id {
@@ -217,7 +221,7 @@ impl Anarc {
         if !self.spaces.iter().any(|space| space.id == id) {
             self.sync_external_spaces(cx);
         }
-        if !self.spaces.iter().any(|space| space.id == id) {
+        if !self.spaces.iter().any(|space| space.id == id && !space.is_agent_space()) {
             return;
         }
         self.web_viewport.update(cx, |viewport, cx| {

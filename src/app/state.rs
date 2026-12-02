@@ -248,6 +248,9 @@ pub(crate) struct Anarc {
     pub(super) folder_menu_transition: OverlayTransition<FolderContextMenu>,
     pub(super) folder_modal: Option<FolderModal>,
     pub(super) split_group_expanded: bool,
+    pub(super) agent_group_expanded: bool,
+    pub(super) watching_agent_tab: Option<String>,
+    pub(crate) last_content_size: (i32, i32),
     /// (space id, tab id, when) of the tab just created via add_tab; only it plays the row entrance.
     pub(super) added_tab: Option<(String, String, Instant)>,
     /// When the split group was last expanded; member rows only animate right after that.

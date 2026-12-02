@@ -293,6 +293,9 @@ pub(crate) struct BrowserPreferences {
     /// a restart to take effect because ANGLE is selected at process startup.
     #[serde(default)]
     pub(crate) vulkan_angle: bool,
+    /// Keeps failed/draft agent tabs in the Agent space during cleanup so the user can inspect them.
+    #[serde(default)]
+    pub(crate) keep_failed_agent_tabs: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -317,6 +320,7 @@ impl Default for BrowserPreferences {
             ad_blocker_enabled: true,
             uncapped_fps: false,
             vulkan_angle: false,
+            keep_failed_agent_tabs: false,
         }
     }
 }

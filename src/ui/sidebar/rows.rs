@@ -152,9 +152,10 @@ pub(crate) fn section_tab_row(
         .id(format!("section-tab-{tab_id}"))
         .relative()
         .w_full()
-        .h(px(visual::TAB_ROW_HEIGHT))
+        .h(px(26.0 * UI_SCALE))
+        .rounded_lg()
         .cursor_pointer()
-        .active(|style| style.opacity(0.92))
+        .active(|style| style.opacity(0.86))
         .group(row_group)
         .child(
             div()
@@ -162,18 +163,18 @@ pub(crate) fn section_tab_row(
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(visual::SIDEBAR_ROW_GAP))
-                .pl(px(visual::SIDEBAR_ROW_PADDING_X + indent))
-                .pr(px(visual::SIDEBAR_ROW_PADDING_X))
+                .gap(px(6.0 * UI_SCALE))
+                .pl(px(6.0 * UI_SCALE + indent))
+                .pr(px(6.0 * UI_SCALE))
                 .rounded_lg()
                 .when(selected && show_selection_background, |row| {
-                    row.bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
+                    row.bg(crate::ui::visual::translucent_surface(theme.surface, 0x2a))
                 })
                 .when(!(selected && show_selection_background), |row| {
                     row.hover(|row| {
                         row.bg(crate::ui::visual::translucent_surface(
                             theme.surface_hover,
-                            0x40,
+                            0x24,
                         ))
                     })
                 })
@@ -181,7 +182,7 @@ pub(crate) fn section_tab_row(
                 .child(
                     div()
                         .flex_1()
-                        .text_sm()
+                        .text_xs()
                         .text_color(rgb(if selected { theme.text } else { theme.muted }))
                         .overflow_hidden()
                         .whitespace_nowrap()

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::Tab;
 
+pub const AGENT_SPACE_ID: &str = "agent";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Space {
     pub id: String,
@@ -30,6 +32,9 @@ pub struct Space {
     /// Remote peer IPs for live cursor and tab sync.
     #[serde(default)]
     pub peer_ips: Vec<String>,
+    /// Ephemeral workspace managed for background agent tabs.
+    #[serde(default)]
+    pub is_agent: bool,
 }
 
 /// Up to four tabs sharing one content area. Two tabs fill a single row; when
@@ -109,6 +114,8 @@ pub struct Folder {
     pub name: String,
     #[serde(default)]
     pub expanded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 impl Folder {
@@ -117,6 +124,7 @@ impl Folder {
             id: id.into(),
             name: name.into(),
             expanded: true,
+            icon: None,
         }
     }
 }
@@ -143,7 +151,12 @@ impl Space {
             split: None,
             folders: Vec::new(),
             peer_ips: Vec::new(),
+            is_agent: false,
         }
+    }
+
+    pub fn is_agent_space(&self) -> bool {
+        self.is_agent || self.id == AGENT_SPACE_ID
     }
 }
 

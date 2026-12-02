@@ -29,7 +29,7 @@ impl Anarc {
             .right(px(8.0 * UI_SCALE))
             .w(px(300.0 * UI_SCALE))
             .max_h(px(480.0 * UI_SCALE))
-            .bg(rgb(visual::panel_surface(theme.surface)))
+            .bg(rgb(visual::theme_panel_surface(theme)))
             .border_1()
             .border_color(rgb(theme.border))
             .rounded_xl()

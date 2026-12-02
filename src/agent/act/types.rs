@@ -18,9 +18,17 @@ pub enum ScrollDirection {
 /// `Pin`/`Unpin`: favorites and pins are the same sidebar section.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TabAction {
-    New { url: Option<String> },
+    New {
+        url: Option<String>,
+        bg: bool,
+        task_id: Option<String>,
+    },
     Select(String),
     Close { target: Option<String> },
+    CloseGroup {
+        task_id: Option<String>,
+        keep_failed: Option<bool>,
+    },
     Pin { target: Option<String> },
     Unpin { target: Option<String> },
     Favorite { target: Option<String> },

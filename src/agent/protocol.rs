@@ -72,6 +72,17 @@ pub enum AgentRequest {
     Attach {
         space_id: Option<String>,
     },
+    Cleanup {
+        #[serde(default)]
+        task_id: Option<String>,
+        #[serde(default)]
+        keep_failed: Option<bool>,
+    },
+    MarkFailed {
+        tab_id: String,
+        #[serde(default)]
+        failed: Option<bool>,
+    },
     Pause,
     Resume,
     Status,
@@ -96,6 +107,8 @@ impl AgentRequest {
             Self::Resume => "resume",
             Self::Status => "status",
             Self::Attach { .. } => "attach",
+            Self::Cleanup { .. } => "cleanup",
+            Self::MarkFailed { .. } => "mark_failed",
         }
     }
 

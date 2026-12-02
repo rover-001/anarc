@@ -187,7 +187,13 @@ pub fn translucent_surface(color: u32, alpha: u8) -> gpui_kit::Rgba {
 /// token reads as a dark slab at that scale. Lifting it a little keeps the
 /// panel distinct from the chrome without the washed-out glass look.
 pub fn panel_surface(color: u32) -> u32 {
-    tint_rgb(color, 0xffffff, 0.18)
+    tint_rgb(color, 0xffffff, 0.06)
+}
+
+/// Floating panel fill anchored to the space's dark base so menus match the
+/// active theme instead of washing out into a bright pastel.
+pub fn theme_panel_surface(theme: SpaceTheme) -> u32 {
+    panel_surface(tint_rgb(theme.base, theme.surface, 0.25))
 }
 
 /// Secondary foreground for labels drawn on a floating panel.

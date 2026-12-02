@@ -394,6 +394,9 @@ impl Anarc {
             folder_menu_transition: OverlayTransition::default(),
             folder_modal: None,
             split_group_expanded: false,
+            agent_group_expanded: true,
+            watching_agent_tab: None,
+            last_content_size: (1280, 800),
             added_tab: None,
             split_expanded_at: None,
             recently_closed_tabs: Vec::new(),
@@ -693,6 +696,49 @@ impl Anarc {
     }
     pub(crate) fn active_tab_id(&self) -> &str {
         self.active_space().active.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) fn is_watching_agent(&self) -> bool {
+        self.watching_agent_tab.as_deref().is_some_and(|id| {
+            self.agent_space()
+                .is_some_and(|s| s.tabs.iter().any(|t| t.id == id))
+        })
+    }
+
+    pub(crate) fn displayed_tab(&self) -> Option<&Tab> {
+        if let Some(id) = self.watching_agent_tab.as_deref()
+            && let Some(tab) = self
+                .agent_space()
+                .and_then(|s| s.tabs.iter().find(|t| t.id == id))
+        {
+            return Some(tab);
+        }
+        let active_id = self.active_space().active.as_deref()?;
+        self.active_space()
+            .tabs
+            .iter()
+            .find(|t| t.id == active_id)
+    }
+
+    pub(crate) fn displayed_tab_id(&self) -> &str {
+        self.displayed_tab().map(|t| t.id.as_str()).unwrap_or("")
+    }
+
+    pub(crate) fn effective_profile_space_id<'a>(&'a self, space_id: &'a str) -> &'a str {
+        if space_id == crate::model::AGENT_SPACE_ID {
+            self.active_space.as_str()
+        } else {
+            space_id
+        }
+    }
+
+    pub(crate) fn zoom_level_for_url(&self, url: &str) -> f64 {
+        self.zoom_levels
+            .get(&crate::settings::url_host(url))
+            .copied()
+            .unwrap_or_else(|| {
+                crate::ui::visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
+            })
     }
     /// True when `tab_id` belongs to an off-the-record tab. Used to keep
     /// incognito pages out of history, downloads, and Live Share cookie sync.

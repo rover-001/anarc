@@ -18,11 +18,19 @@ pub(super) fn resolve_tab_target(
                     note_error(ErrorCode::NotFound);
                     super::super::plugin::no_such_tab(&super::super::plugin::compact_tabs(app))
                 })
-        } else if app.active_space().tabs.iter().any(|tab| tab.id == t) {
+        } else if app.active_space().tabs.iter().any(|tab| tab.id == t)
+            || app.spaces().iter().any(|s| s.tabs.iter().any(|tab| tab.id == t))
+        {
             Ok(t.to_string())
-        } else if let Some(tab) =
-            app.active_space().tabs.iter().find(|tab| {
-                tab.url.contains(t) || tab.title.to_lowercase().contains(&t.to_lowercase())
+        } else if let Some(tab) = app
+            .active_space()
+            .tabs
+            .iter()
+            .find(|tab| tab.url.contains(t) || tab.title.to_lowercase().contains(&t.to_lowercase()))
+            .or_else(|| {
+                app.spaces().iter().flat_map(|s| s.tabs.iter()).find(|tab| {
+                    tab.url.contains(t) || tab.title.to_lowercase().contains(&t.to_lowercase())
+                })
             })
         {
             Ok(tab.id.clone())

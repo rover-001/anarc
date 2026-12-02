@@ -35,6 +35,15 @@ pub struct Tab {
     /// never written to spaces.json. Never serialized as `true`.
     #[serde(default)]
     pub incognito: bool,
+    /// Who owns this tab (user vs background agent).
+    #[serde(default)]
+    pub owner: TabOwner,
+    /// Optional agent task identifier for grouping/cleanup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    /// Marks an agent tab as having an unsent draft or error so cleanup can keep it.
+    #[serde(default)]
+    pub agent_failed: bool,
 }
 
 impl Tab {
@@ -54,7 +63,15 @@ impl Tab {
             scroll_y: 0.0,
             state: TabState::Discarded,
             incognito: false,
+            owner: TabOwner::User,
+            task_id: None,
+            agent_failed: false,
         }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn is_agent(&self) -> bool {
+        self.owner == TabOwner::Agent
     }
 
     /// Favorites and pinned tabs are the same section. Reads use `||` so old
@@ -74,6 +91,14 @@ impl Tab {
         self.pinned = pinned;
         self.favorite = pinned;
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabOwner {
+    #[default]
+    User,
+    Agent,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

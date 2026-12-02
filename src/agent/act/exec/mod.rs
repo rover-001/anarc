@@ -78,14 +78,25 @@ pub fn execute_dsl(
     }
     let mut target = tab_id.to_owned();
     for (index, op) in actions.iter().enumerate() {
-        if let Err(error) = execute_single_op(
-            app,
-            &target,
-            op,
-            &agent_state,
-            &policy_config,
-            &mut submissions,
-        ) {
+        let mut tab_target_override = None;
+        let result = match op {
+            ActionOp::Tab { action } => match browser_ops::execute_tab_action(app, action) {
+                Ok(new_id) => {
+                    tab_target_override = new_id;
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            },
+            _ => execute_single_op(
+                app,
+                &target,
+                op,
+                &agent_state,
+                &policy_config,
+                &mut submissions,
+            ),
+        };
+        if let Err(error) = result {
             let error = if error.starts_with("needs_confirm:") {
                 error
             } else {
@@ -94,7 +105,18 @@ pub fn execute_dsl(
             let _ = response.try_send(AgentResponse::err(error));
             return;
         }
-        if matches!(
+        if let Some(new_id) = tab_target_override {
+            submissions.push(format!("tab={new_id}"));
+            target = new_id;
+            if matches!(
+                op,
+                ActionOp::Tab {
+                    action: crate::agent::act::types::TabAction::New { url: Some(_), .. }
+                }
+            ) {
+                did_navigate = true;
+            }
+        } else if matches!(
             op,
             ActionOp::Go { .. } | ActionOp::Back | ActionOp::Fwd | ActionOp::Reload
         ) {
@@ -111,10 +133,7 @@ pub fn execute_dsl(
         ) {
             did_dom_action = true;
         }
-        if matches!(
-            op,
-            ActionOp::Tab { .. } | ActionOp::Space { .. } | ActionOp::Split { .. }
-        ) {
+        if matches!(op, ActionOp::Space { .. } | ActionOp::Split { .. }) {
             target = app.active_tab_id().to_owned();
         }
         if let Some(ms) = delay_ms.filter(|&ms| ms > 0)
@@ -143,6 +162,14 @@ pub fn execute_dsl(
     } else {
         format!("ok {count} · {}", submissions.join(" · "))
     };
+    let target_exists = app
+        .spaces()
+        .iter()
+        .any(|s| s.tabs.iter().any(|t| t.id == target));
+    if !target_exists {
+        let _ = response.try_send(AgentResponse::success(summary));
+        return;
+    }
     let tabs = super::super::plugin::compact_tabs(app);
     let script = match wait_mode {
         Some(WaitMode::Stable(ms)) => build_stable_call_script(ms),
@@ -419,7 +446,7 @@ fn execute_single_op(
             app.engine.execute_script(tab_id, script);
             Ok(())
         }
-        ActionOp::Tab { action } => browser_ops::execute_tab_action(app, action),
+        ActionOp::Tab { action } => browser_ops::execute_tab_action(app, action).map(|_| ()),
         ActionOp::Space { target } => browser_ops::execute_space_action(app, target),
         ActionOp::Split { action } => browser_ops::execute_split_action(app, action),
         ActionOp::Wait { condition } => browser_ops::execute_wait_action(app, tab_id, condition),

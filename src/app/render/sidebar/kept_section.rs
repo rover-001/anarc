@@ -175,15 +175,19 @@ impl Anarc {
         }
 
         if dragging {
+            let section_hovered = self.kept_section_drag_hovered;
             kept_boxes = kept_boxes.child(
                 div()
                     .id("kept-own-row-drop-target")
                     .w_full()
-                    .h(px(visual::TAB_ROW_HEIGHT))
                     .rounded_xl()
                     .border_1()
                     .border_dashed()
-                    .border_color(rgb(0x00000000))
+                    .border_color(if section_hovered {
+                        rgb(theme.accent)
+                    } else {
+                        gpui_kit::rgba(0x00000000)
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
@@ -203,7 +207,18 @@ impl Anarc {
                         this.set_kept_group(&drag.tab_id, None);
                         this.move_tab_to_end(&drag.tab_id);
                         cx.notify();
-                    })),
+                    }))
+                    .with_spring(
+                        "kept-own-row-drop-target-height",
+                        SpringAnimation::new(ui::motion::tab_reorder().config())
+                            .to(if section_hovered { 1.0 } else { 0.0 })
+                            .with_epsilon(0.01),
+                        move |slot, progress| {
+                            let progress = ui::motion::clamp_percentage(progress);
+                            slot.h(px(visual::TAB_ROW_HEIGHT * progress))
+                                .opacity(progress)
+                        },
+                    ),
             );
         }
 

@@ -55,7 +55,7 @@ Execute batch actions using the `do` DSL.
   - `scroll down [600|1p|0.5p]` | `scroll up|left|right [amount]` | `scroll top|end` | `scroll <ref|css=...>` | `scroll <target> down [amount]`
   - `hover b1` | `focus i1` | `drag b1 b2` / `drag x1 y1 x2 y2` | `xy X Y` (canvas fallback)
   - `upload [target] /path/file` : Upload file to target or page `<input type=file>`
-  - `dialog ok` | `dialog cancel` | `tab new [url]` | `tab select <id|N>` | `tab close` (`tab new` opens in the active workspace)
+  - `dialog ok` | `dialog cancel` | `tab new [url] [--bg|--fg] [task=<id>]` | `tab select <id|N>` | `tab close [id]` | `tab close_group [task=<id>] [--keep-failed|--force]` (`tab new` defaults to `--bg` in the isolated Agent space and returns `tab=agent-tab-N`; `--fg` opens in the active user workspace)
   - `space <id|name|N>` : Switch active workspace
   - `split` | `split <url>` | `split <tab1> <tab2>` | `split off` : Open or exit split view in the active workspace
   - `tab pin [id]` / `tab unpin [id]` : Pin/unpin a tab. Favorites and pins are the same sidebar section: `tab fav`/`tab unfav` (bare `fav`/`unfav`) are aliases.

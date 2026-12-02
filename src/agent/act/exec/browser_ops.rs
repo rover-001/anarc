@@ -60,14 +60,20 @@ pub(super) fn execute_go(
 pub(super) fn execute_tab_action(
     app: &mut crate::app::Anarc,
     action: &TabAction,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     match action {
-        TabAction::New { url } => {
-            if let Some(url) = url {
-                open_tab_with_url(app, url);
+        TabAction::New { url, bg, task_id } => {
+            if *bg {
+                let id = app.add_background_agent_tab(url.as_deref(), task_id.as_deref());
+                return Ok(Some(id));
+            }
+            let id = if let Some(url) = url {
+                open_tab_with_url(app, url)
             } else {
                 app.add_tab();
-            }
+                app.active_tab_id().to_owned()
+            };
+            return Ok(Some(id));
         }
         TabAction::Close { target } => {
             if let Some(target) = target {
@@ -76,6 +82,12 @@ pub(super) fn execute_tab_action(
             } else {
                 app.close_active_tab();
             }
+        }
+        TabAction::CloseGroup {
+            task_id,
+            keep_failed,
+        } => {
+            app.cleanup_agent_space(task_id.as_deref(), *keep_failed);
         }
         TabAction::Pin { target } => {
             let id = resolve_tab_target(app, target.as_deref())?;
@@ -95,12 +107,23 @@ pub(super) fn execute_tab_action(
         }
         TabAction::Select(target) => {
             let id = resolve_tab_target(app, Some(target))?;
-            app.activate_tab_in_active_space(&id);
-            let space_id = app.active_space().id.clone();
-            let (url, incognito) = app
-                .active_space()
-                .tabs
+            let space_id = app
+                .spaces()
                 .iter()
+                .find(|s| s.tabs.iter().any(|t| t.id == id))
+                .map(|s| s.id.clone())
+                .unwrap_or_else(|| app.active_space().id.clone());
+            let is_agent = app
+                .spaces()
+                .iter()
+                .any(|s| s.id == space_id && s.is_agent_space());
+            if !is_agent && space_id == app.active_space().id {
+                app.activate_tab_in_active_space(&id);
+            }
+            let (url, incognito) = app
+                .spaces()
+                .iter()
+                .flat_map(|s| s.tabs.iter())
                 .find(|t| t.id == id)
                 .map(|t| (t.url.clone(), t.incognito))
                 .unwrap_or_default();
@@ -110,9 +133,19 @@ pub(super) fn execute_tab_action(
                 } else {
                     &url
                 };
-                let _ = app
-                    .engine
-                    .ensure_browser(&space_id, &id, wake_url, 768, 512, 0, 0.0, incognito);
+                let profile_space_id = app.effective_profile_space_id(&space_id).to_owned();
+                let (width, height) = app.last_content_size;
+                let zoom = app.zoom_level_for_url(wake_url);
+                let _ = app.engine.ensure_browser(
+                    &profile_space_id,
+                    &id,
+                    wake_url,
+                    width.max(1),
+                    height.max(1),
+                    0xFFFFFFFF,
+                    zoom,
+                    incognito,
+                );
             }
             // Wait for the execution context AND a hydrated DOM. A successful
             // eval alone can still report "loading", which caused `see` to
@@ -129,9 +162,10 @@ pub(super) fn execute_tab_action(
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+            return Ok(Some(id));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) fn execute_space_action(
@@ -141,16 +175,23 @@ pub(super) fn execute_space_action(
     let t = target.trim();
     let space_id = if let Ok(idx) = t.parse::<usize>() {
         idx.checked_sub(1)
-            .and_then(|i| app.spaces().get(i))
+            .and_then(|i| {
+                app.spaces()
+                    .iter()
+                    .filter(|s| !s.is_agent_space())
+                    .nth(i)
+            })
             .map(|s| s.id.clone())
     } else {
         let lower = t.to_lowercase();
         app.spaces()
             .iter()
+            .filter(|s| !s.is_agent_space())
             .find(|s| s.id == t || s.name.to_lowercase() == lower)
             .or_else(|| {
                 app.spaces()
                     .iter()
+                    .filter(|s| !s.is_agent_space())
                     .find(|s| s.name.to_lowercase().contains(&lower))
             })
             .map(|s| s.id.clone())

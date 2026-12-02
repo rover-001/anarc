@@ -183,9 +183,12 @@ impl Anarc {
         active_space_id: &str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let active_space = self.active_space();
-        let active_space_index = self
+        let user_spaces: Vec<&Space> = self
             .spaces
+            .iter()
+            .filter(|space| !space.is_agent_space())
+            .collect();
+        let active_space_index = user_spaces
             .iter()
             .position(|space| space.id == active_space_id)
             .unwrap_or(0);
@@ -219,7 +222,7 @@ impl Anarc {
         };
         spaces_dock = spaces_dock.child(indicator);
 
-        for space in &self.spaces {
+        for space in user_spaces {
             let id = space.id.clone();
             let is_active = space.id == active_space_id;
             let space_theme = visual::theme_for_space(space);
@@ -320,22 +323,6 @@ impl Anarc {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .id("sidebar-bottom-space-name")
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .px_1()
-                    .text_xs()
-                    .text_center()
-                    .text_color(rgb(theme.muted))
-                    .opacity(0.75)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(active_space.name.clone()),
-            )
             .child(
                 div()
                     .id("sidebar-bottom-actions")

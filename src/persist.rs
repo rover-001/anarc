@@ -137,9 +137,22 @@ pub fn save_state(
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    let persisted_spaces: Vec<Space> = spaces
+        .iter()
+        .filter(|s| !s.is_agent_space())
+        .map(without_incognito_tabs)
+        .collect();
+    let persisted_active = if persisted_spaces.iter().any(|s| s.id == active_space) {
+        active_space.to_string()
+    } else {
+        persisted_spaces
+            .first()
+            .map(|s| s.id.clone())
+            .unwrap_or_else(|| "personal".to_string())
+    };
     let state = AppState {
-        spaces: spaces.iter().map(without_incognito_tabs).collect(),
-        active_space: active_space.to_string(),
+        spaces: persisted_spaces,
+        active_space: persisted_active,
         sidebar_width,
         sidebar_collapsed,
     };
@@ -227,5 +240,14 @@ mod tests {
         let decoded: AppState = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.sidebar_width, 271.5);
         assert!(decoded.sidebar_collapsed);
+    }
+
+    #[test]
+    fn agent_space_is_marked_ephemeral() {
+        let mut agent = Space::new(crate::model::AGENT_SPACE_ID, "Agent", "cpu", 0x9aa6ff);
+        agent.is_agent = true;
+        assert!(agent.is_agent_space());
+        let personal = Space::new("personal", "Personal", "compass", 0x9aa6ff);
+        assert!(!personal.is_agent_space());
     }
 }

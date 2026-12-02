@@ -211,17 +211,71 @@ fn parse_optional_target(rest: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+fn parse_tab_new_args(rest: &str) -> TabAction {
+    let mut url: Option<String> = None;
+    let mut bg = true;
+    let mut task_id: Option<String> = None;
+    for token in rest.split_whitespace() {
+        if token == "--bg" || token == "bg=true" {
+            bg = true;
+        } else if token == "--fg" || token == "bg=false" {
+            bg = false;
+        } else if let Some(tid) = token.strip_prefix("task=").or_else(|| token.strip_prefix("--task=")) {
+            let tid = unquote(tid).trim().to_string();
+            if !tid.is_empty() {
+                task_id = Some(tid);
+            }
+        } else if url.is_none() {
+            let cleaned = unquote(token).trim().to_string();
+            if !cleaned.is_empty() {
+                url = Some(cleaned);
+            }
+        }
+    }
+    TabAction::New { url, bg, task_id }
+}
+
+fn parse_tab_close_group_args(rest: &str) -> TabAction {
+    let mut task_id: Option<String> = None;
+    let mut keep_failed: Option<bool> = None;
+    for token in rest.split_whitespace() {
+        if token == "--keep-failed" {
+            keep_failed = Some(true);
+        } else if token == "--force" || token == "--all" {
+            keep_failed = Some(false);
+        } else if let Some(tid) = token.strip_prefix("task=").or_else(|| token.strip_prefix("--task=")) {
+            let tid = unquote(tid).trim().to_string();
+            if !tid.is_empty() {
+                task_id = Some(tid);
+            }
+        }
+    }
+    TabAction::CloseGroup {
+        task_id,
+        keep_failed,
+    }
+}
+
 pub(super) fn parse_tab_op(s: &str) -> Result<Option<ActionOp>, String> {
     let Some(stripped) = s.strip_prefix("tab ") else {
         return Ok(None);
     };
     let rest = stripped.trim();
     let action = if rest == "new" {
-        TabAction::New { url: None }
-    } else if let Some(url) = rest.strip_prefix("new ") {
         TabAction::New {
-            url: Some(unquote(url).trim().to_string()),
+            url: None,
+            bg: true,
+            task_id: None,
         }
+    } else if let Some(args) = rest.strip_prefix("new ") {
+        parse_tab_new_args(args)
+    } else if rest == "close_group" {
+        TabAction::CloseGroup {
+            task_id: None,
+            keep_failed: None,
+        }
+    } else if let Some(args) = rest.strip_prefix("close_group ") {
+        parse_tab_close_group_args(args)
     } else if rest == "close" || rest == "remove" {
         TabAction::Close { target: None }
     } else if let Some(target) = rest

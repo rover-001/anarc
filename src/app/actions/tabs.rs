@@ -49,6 +49,7 @@ impl Anarc {
     }
 
     pub(crate) fn activate_tab_in_active_space(&mut self, tab_id: &str) {
+        self.watching_agent_tab = None;
         let was_already_active = self.active_space().active.as_deref() == Some(tab_id);
         if !was_already_active {
             self.stash_peek();
@@ -344,12 +345,138 @@ impl Anarc {
         self.set_kept_group(anchor, joined_group);
         self.reorder_tab_relative(tab_id, anchor, after);
     }
+    pub(crate) fn agent_space(&self) -> Option<&Space> {
+        self.spaces.iter().find(|s| s.is_agent_space())
+    }
+
+    pub(crate) fn ensure_agent_space(&mut self) -> &mut Space {
+        if let Some(pos) = self.spaces.iter().position(|s| s.is_agent_space()) {
+            return &mut self.spaces[pos];
+        }
+        let mut space = Space::new(crate::model::AGENT_SPACE_ID, "Agent", "cpu", 0x9aa6ff);
+        space.is_agent = true;
+        self.spaces.push(space);
+        self.spaces
+            .last_mut()
+            .expect("agent space just pushed")
+    }
+
+    /// Opens a background tab inside the isolated Agent space without switching
+    /// workspaces, stealing focus, or modifying the user's active tab.
+    pub(crate) fn add_background_agent_tab(
+        &mut self,
+        url: Option<&str>,
+        task_id: Option<&str>,
+    ) -> String {
+        crate::agent::telemetry::telemetry()
+            .counters
+            .note_tab_opened();
+        let mut index = 1usize;
+        let id = loop {
+            let candidate = format!("agent-tab-{index}");
+            let taken = self
+                .spaces
+                .iter()
+                .any(|s| s.tabs.iter().any(|t| t.id == candidate));
+            if !taken {
+                break candidate;
+            }
+            index += 1;
+        };
+        let target_url = url.filter(|u| !u.trim().is_empty()).unwrap_or("about:blank");
+        let title = if target_url == "about:blank" {
+            "Agent tab".to_owned()
+        } else {
+            super::peek::peek_title_for(target_url)
+        };
+        let mut tab = Tab::new(&id, title, target_url);
+        tab.owner = crate::model::TabOwner::Agent;
+        tab.task_id = task_id.map(str::to_owned);
+        {
+            let agent = self.ensure_agent_space();
+            agent.tabs.push(tab);
+            if agent.active.is_none() {
+                agent.active = Some(id.clone());
+            }
+        }
+        if !self.engine.has_browser(&id) && !self.engine.agent_browser_pending(&id) {
+            let profile_space_id = self.active_space.clone();
+            let (width, height) = self.last_content_size;
+            let zoom = self.zoom_level_for_url(target_url);
+            let _ = self.engine.ensure_browser(
+                &profile_space_id,
+                &id,
+                target_url,
+                width.max(1),
+                height.max(1),
+                0xFFFFFFFF,
+                zoom,
+                false,
+            );
+        }
+        if url.is_some() {
+            self.engine.navigate(&id, target_url);
+        }
+        self.emit_plugin_text("tab.created", id.clone());
+        id
+    }
+
+    /// Closes ephemeral agent tabs (optionally scoped to `task_id`).
+    /// Returns `(closed_count, kept_count)`.
+    pub(crate) fn cleanup_agent_space(
+        &mut self,
+        task_id: Option<&str>,
+        keep_failed_override: Option<bool>,
+    ) -> (usize, usize) {
+        let keep_failed =
+            keep_failed_override.unwrap_or(self.preferences.keep_failed_agent_tabs);
+        let Some(pos) = self.spaces.iter().position(|s| s.is_agent_space()) else {
+            return (0, 0);
+        };
+        let mut to_close = Vec::new();
+        let mut kept_count = 0usize;
+        for tab in &self.spaces[pos].tabs {
+            let matches_task = task_id.is_none_or(|tid| tab.task_id.as_deref() == Some(tid));
+            if !matches_task {
+                continue;
+            }
+            if keep_failed && tab.agent_failed {
+                kept_count += 1;
+            } else {
+                to_close.push(tab.id.clone());
+            }
+        }
+        let closed_count = to_close.len();
+        for tab_id in &to_close {
+            self.close_tab_by_id(tab_id);
+        }
+        (closed_count, kept_count)
+    }
+
+    pub(crate) fn mark_agent_tab_failed(&mut self, tab_id: &str, failed: bool) -> bool {
+        for space in &mut self.spaces {
+            if let Some(tab) = space.tabs.iter_mut().find(|t| t.id == tab_id) {
+                tab.agent_failed = failed;
+                return true;
+            }
+        }
+        false
+    }
+
     pub(crate) fn add_tab(&mut self) {
         let incognito = self.is_tab_incognito(self.active_tab_id());
         self.add_tab_with_privacy(incognito);
     }
 
+    pub(crate) fn add_tab_in_folder(&mut self, folder_id: &str) {
+        let incognito = self.is_tab_incognito(self.active_tab_id());
+        self.add_tab_with_privacy(incognito);
+        let new_id = self.active_tab_id().to_owned();
+        self.move_tab_to_folder(&new_id, folder_id);
+    }
+
     fn add_tab_with_privacy(&mut self, incognito: bool) {
+        self.watching_agent_tab = None;
         crate::agent::telemetry::telemetry()
             .counters
             .note_tab_opened();
@@ -469,6 +596,7 @@ impl Anarc {
         };
         let was_active = space.active.as_deref() == Some(tab_id);
         let closing_space_id = space.id.clone();
+        let is_agent_space = space.is_agent_space();
         let closing_snapshot = space.tabs[index].clone();
         let closed_tab_id = closing_snapshot.id.clone();
         let is_active_space = space.id == self.active_space;
@@ -483,15 +611,23 @@ impl Anarc {
         );
         self.engine.close_browser(tab_id);
         let closed = space.tabs.remove(index);
-        self.recently_closed_tabs.push((space.id.clone(), closed));
-        const MAX_RECENTLY_CLOSED: usize = 25;
-        if self.recently_closed_tabs.len() > MAX_RECENTLY_CLOSED {
-            let excess = self.recently_closed_tabs.len() - MAX_RECENTLY_CLOSED;
-            self.recently_closed_tabs.drain(..excess);
+        if !is_agent_space {
+            self.recently_closed_tabs.push((space.id.clone(), closed));
+            const MAX_RECENTLY_CLOSED: usize = 25;
+            if self.recently_closed_tabs.len() > MAX_RECENTLY_CLOSED {
+                let excess = self.recently_closed_tabs.len() - MAX_RECENTLY_CLOSED;
+                self.recently_closed_tabs.drain(..excess);
+            }
         }
         let mut activated_new_tab = None;
         let mut spawned_fallback_tab = false;
-        if space.tabs.is_empty() {
+        if is_agent_space {
+            if space.tabs.is_empty() {
+                space.active = None;
+            } else if was_active {
+                space.active = space.tabs.last().map(|t| t.id.clone());
+            }
+        } else if space.tabs.is_empty() {
             let id = next_tab_id(space);
             space.tabs.push(Tab::new(&id, "New tab", "about:blank"));
             space.active = Some(id.clone());
@@ -536,12 +672,20 @@ impl Anarc {
         } else {
             self.closing_tab = None;
         }
+        if is_agent_space {
+            self.spaces
+                .retain(|s| !s.is_agent_space() || !s.tabs.is_empty());
+        }
         if is_active_space && was_active {
             self.close_peek();
         }
+        if self.watching_agent_tab.as_deref() == Some(closed_tab_id.as_str()) {
+            self.watching_agent_tab = None;
+            self.reset_address_for_tab_change = true;
+        }
         self.close_stashed_peek_for_tab(&closing_space_id, &closed_tab_id);
         self.emit_plugin_text("tab.closed", closed_tab_id);
-        if let Some(act) = activated_new_tab {
+        if is_active_space && let Some(act) = activated_new_tab {
             self.activate_tab_in_active_space(&act);
         }
         self.save_state();

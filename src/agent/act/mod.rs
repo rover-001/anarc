@@ -585,4 +585,63 @@ mod tests {
             ])
         );
     }
+
+    #[test]
+    fn test_tab_new_bg_fg_and_close_group_parsing() {
+        let ops = parse_dsl(
+            r#"
+                tab new;
+                tab new https://example.com;
+                tab new https://example.com/fg --fg;
+                tab new https://example.com/bg --bg task=linkedin-1;
+                tab close_group;
+                tab close_group task=linkedin-1 --keep-failed;
+            "#,
+        );
+        assert_eq!(
+            ops,
+            Ok(vec![
+                ActionOp::Tab {
+                    action: TabAction::New {
+                        url: None,
+                        bg: true,
+                        task_id: None,
+                    },
+                },
+                ActionOp::Tab {
+                    action: TabAction::New {
+                        url: Some("https://example.com".into()),
+                        bg: true,
+                        task_id: None,
+                    },
+                },
+                ActionOp::Tab {
+                    action: TabAction::New {
+                        url: Some("https://example.com/fg".into()),
+                        bg: false,
+                        task_id: None,
+                    },
+                },
+                ActionOp::Tab {
+                    action: TabAction::New {
+                        url: Some("https://example.com/bg".into()),
+                        bg: true,
+                        task_id: Some("linkedin-1".into()),
+                    },
+                },
+                ActionOp::Tab {
+                    action: TabAction::CloseGroup {
+                        task_id: None,
+                        keep_failed: None,
+                    },
+                },
+                ActionOp::Tab {
+                    action: TabAction::CloseGroup {
+                        task_id: Some("linkedin-1".into()),
+                        keep_failed: Some(true),
+                    },
+                },
+            ])
+        );
+    }
 }

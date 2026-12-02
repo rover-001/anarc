@@ -97,6 +97,26 @@ impl Anarc {
         }
     }
 
+    /// Opens a live background agent tab in the main viewport without switching
+    /// workspaces or pulling the tab into the user's space.
+    pub(in crate::app) fn watch_agent_tab(&mut self, tab_id: &str) {
+        if self.watching_agent_tab.as_deref() == Some(tab_id) {
+            self.watching_agent_tab = None;
+            self.reset_address_for_tab_change = true;
+            return;
+        }
+        let exists = self
+            .agent_space()
+            .is_some_and(|s| s.tabs.iter().any(|t| t.id == tab_id));
+        if !exists {
+            return;
+        }
+        self.close_peek();
+        self.close_app_page();
+        self.watching_agent_tab = Some(tab_id.to_owned());
+        self.reset_address_for_tab_change = true;
+    }
+
     pub(in crate::app) fn close_peek(&mut self) {
         if let Some(peek) = self.peek.take() {
             self.engine.close_browser(&peek.id);

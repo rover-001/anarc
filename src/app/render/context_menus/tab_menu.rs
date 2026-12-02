@@ -57,7 +57,7 @@ impl Anarc {
             .w(px(menu_width))
             .max_h(px(menu_height))
             .overflow_y_scroll()
-            .bg(rgb(visual::panel_surface(theme.surface)))
+            .bg(rgb(visual::theme_panel_surface(theme)))
             .border_1()
             .border_color(rgb(theme.border))
             .rounded_xl()

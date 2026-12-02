@@ -122,10 +122,19 @@ pub(crate) fn handle_agent_request(
                 } else {
                     &url
                 };
-                if let Err(error) = app
-                    .engine
-                    .ensure_browser(&space_id, &target, url, 768, 512, 0, 0.0, incognito)
-                {
+                let profile_space_id = app.effective_profile_space_id(&space_id).to_owned();
+                let (width, height) = app.last_content_size;
+                let zoom = app.zoom_level_for_url(url);
+                if let Err(error) = app.engine.ensure_browser(
+                    &profile_space_id,
+                    &target,
+                    url,
+                    width.max(1),
+                    height.max(1),
+                    0xFFFFFFFF,
+                    zoom,
+                    incognito,
+                ) {
                     eprintln!("anarc-agent: wake {target:?} failed: {error}");
                     note_error(ErrorCode::Other);
                     let _ = resp_tx
@@ -254,7 +263,7 @@ pub(crate) fn handle_agent_request(
             let others: Vec<String> = app
                 .spaces()
                 .iter()
-                .filter(|s| s.id != active_space_id)
+                .filter(|s| s.id != active_space_id && !s.is_agent_space())
                 .map(|s| format!("{} ({}, {} tabs)", s.name, s.id, s.tabs.len()))
                 .collect();
             if !others.is_empty() {
@@ -262,6 +271,32 @@ pub(crate) fn handle_agent_request(
                     "Other workspaces (switch with do \"space <id|name>\"): {}",
                     others.join(", ")
                 ));
+            }
+            if let Some(agent) = app.agent_space()
+                && !agent.tabs.is_empty()
+            {
+                lines.push(format!(
+                    "Agent space ({}, {} background tabs):",
+                    agent.id,
+                    agent.tabs.len()
+                ));
+                for tab in &agent.tabs {
+                    let mut flags = vec!["agent".to_string()];
+                    if let Some(tid) = &tab.task_id {
+                        flags.push(format!("task={tid}"));
+                    }
+                    if tab.agent_failed {
+                        flags.push("failed".to_string());
+                    }
+                    lines.push(format!(
+                        "  [ ] {} [{}] \"{}\" -> {} ({})",
+                        tab.id,
+                        flags.join(","),
+                        tab.title,
+                        tab.url,
+                        browser_state(app, &tab.id)
+                    ));
+                }
             }
             let _ = resp_tx.try_send(AgentResponse::success(lines.join("\n")));
         }
@@ -831,6 +866,26 @@ pub(crate) fn handle_agent_request(
                 format!("Attached to dedicated workspace '{chosen_space}'.")
             };
             let _ = resp_tx.try_send(AgentResponse::success(notice));
+        }
+        AgentRequest::Cleanup {
+            task_id,
+            keep_failed,
+        } => {
+            let (closed, kept) = app.cleanup_agent_space(task_id.as_deref(), keep_failed);
+            let _ = resp_tx.try_send(AgentResponse::success(format!(
+                "cleaned up {closed} agent tab(s), kept {kept}"
+            )));
+        }
+        AgentRequest::MarkFailed { tab_id, failed } => {
+            let flag = failed.unwrap_or(true);
+            if app.mark_agent_tab_failed(&tab_id, flag) {
+                let _ = resp_tx.try_send(AgentResponse::success(format!(
+                    "marked {tab_id} agent_failed={flag}"
+                )));
+            } else {
+                note_error(ErrorCode::NotFound);
+                let _ = resp_tx.try_send(AgentResponse::err(no_such_tab(&compact_tabs(app))));
+            }
         }
     }
 }

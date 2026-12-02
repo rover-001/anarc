@@ -591,23 +591,19 @@ fn get_tool_definitions() -> serde_json::Value {
         },
         {
             "name": "tab",
-            "description": format!("Manage tabs: pin, unpin, close, new, select (fav/unfav alias pin/unpin). {RECOVERY}"),
+            "description": format!("Manage tabs: new (--bg agent default), close, close_group, pin, unpin, fav, unfav, select. {RECOVERY}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "description": "new, close, pin, unpin, fav, unfav, select",
-                        "enum": ["new", "close", "pin", "unpin", "fav", "unfav", "select"]
+                        "enum": ["new", "close", "close_group", "pin", "unpin", "fav", "unfav", "select"]
                     },
-                    "target": {
-                        "type": "string",
-                        "description": "Tab index or ID. Omit for active."
-                    },
-                    "url": {
-                        "type": "string",
-                        "description": "URL for 'new'"
-                    }
+                    "target": { "type": "string" },
+                    "url": { "type": "string" },
+                    "bg": { "type": "boolean" },
+                    "task_id": { "type": "string" },
+                    "keep_failed": { "type": "boolean" }
                 },
                 "required": ["action"]
             }
@@ -1068,13 +1064,34 @@ fn handle_mcp_request(
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
                     let url = arguments.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    let bg = arguments.get("bg").and_then(|v| v.as_bool());
+                    let task_id = arguments.get("task_id").and_then(|v| v.as_str()).unwrap_or("");
+                    let keep_failed = arguments.get("keep_failed").and_then(|v| v.as_bool());
                     let ops = match action {
                         "new" => {
-                            if url.is_empty() {
-                                "tab new".to_string()
-                            } else {
-                                format!("tab new {url}")
+                            let mut parts = vec!["tab new".to_string()];
+                            if !url.is_empty() {
+                                parts.push(url.to_string());
                             }
+                            if bg == Some(false) {
+                                parts.push("--fg".to_string());
+                            } else {
+                                parts.push("--bg".to_string());
+                            }
+                            if !task_id.is_empty() {
+                                parts.push(format!("task={task_id}"));
+                            }
+                            parts.join(" ")
+                        }
+                        "close_group" => {
+                            let mut parts = vec!["tab close_group".to_string()];
+                            if !task_id.is_empty() {
+                                parts.push(format!("task={task_id}"));
+                            }
+                            if let Some(keep) = keep_failed {
+                                parts.push(if keep { "--keep-failed" } else { "--force" }.to_string());
+                            }
+                            parts.join(" ")
                         }
                         "close" | "remove" => {
                             if target.is_empty() {
@@ -1132,6 +1149,11 @@ fn handle_mcp_request(
                         "ops": ops
                     })
                 }
+                "cleanup" => serde_json::json!({
+                    "cmd": "cleanup",
+                    "task_id": arguments.get("task_id").and_then(|v| v.as_str()),
+                    "keep_failed": arguments.get("keep_failed").and_then(|v| v.as_bool()),
+                }),
                 "downloads" => {
                     let limit = arguments.get("limit").and_then(|v| v.as_u64());
                     let wait_ms = arguments.get("wait_ms").and_then(|v| v.as_u64());
@@ -1913,10 +1935,17 @@ fn main() {
             } else {
                 let ops = match action {
                     "new" => {
-                        if target.is_empty() {
-                            "tab new".to_string()
+                        if filtered_args.len() > 2 {
+                            format!("tab new {}", filtered_args[2..].join(" "))
                         } else {
-                            format!("tab new {target}")
+                            "tab new".to_string()
+                        }
+                    }
+                    "close_group" => {
+                        if filtered_args.len() > 2 {
+                            format!("tab close_group {}", filtered_args[2..].join(" "))
+                        } else {
+                            "tab close_group".to_string()
                         }
                     }
                     "close" | "remove" => {
@@ -1975,6 +2004,26 @@ fn main() {
                     "ops": ops
                 })
             }
+        }
+        "cleanup" => {
+            let mut task_id = None;
+            let mut keep_failed = None;
+            for arg in filtered_args.iter().skip(1) {
+                if arg == "--keep-failed" {
+                    keep_failed = Some(true);
+                } else if arg == "--force" || arg == "--all" {
+                    keep_failed = Some(false);
+                } else if let Some(tid) = arg.strip_prefix("task=").or_else(|| arg.strip_prefix("--task=")) {
+                    task_id = Some(tid.to_string());
+                } else if task_id.is_none() {
+                    task_id = Some(arg.clone());
+                }
+            }
+            serde_json::json!({
+                "cmd": "cleanup",
+                "task_id": task_id,
+                "keep_failed": keep_failed,
+            })
         }
         "upload" => {
             let ops = if filtered_args.len() > 1 {

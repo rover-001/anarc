@@ -113,7 +113,7 @@ impl Anarc {
             .left(px(menu_x))
             .top(px(menu_y))
             .w(px(196.0 * UI_SCALE))
-            .bg(rgb(visual::panel_surface(theme.surface)))
+            .bg(rgb(visual::theme_panel_surface(theme)))
             .border_1()
             .border_color(rgb(theme.border))
             .rounded_lg()

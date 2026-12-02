@@ -159,6 +159,9 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         pending_web_context_menu_pos: None,
         folder_modal: None,
         split_group_expanded: false,
+        agent_group_expanded: true,
+        watching_agent_tab: None,
+        last_content_size: (1280, 800),
         added_tab: None,
         split_expanded_at: None,
         recently_closed_tabs: Vec::new(),
@@ -2710,4 +2713,106 @@ fn web_context_menu_copy_items_fire_before_backdrop_dismiss(cx: &mut gpui::TestA
     view.read_with(cx, |app, _| {
         assert!(app.web_context_menu.is_none());
     });
+}
+
+#[gpui::test]
+fn agent_background_tabs_stay_isolated_and_clean_up(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+
+    view.update(cx, |app, cx| {
+        app.create_folder("Imported Tabs", Some("tab-1"));
+        let id1 = app.add_background_agent_tab(Some("https://linkedin.com/in/a"), Some("t1"));
+        let id2 = app.add_background_agent_tab(Some("https://linkedin.com/in/b"), Some("t1"));
+        assert_ne!(id1, id2);
+        assert_eq!(app.active_space, "personal");
+        assert_eq!(app.active_tab_id(), "tab-1");
+
+        let agent = app.agent_space().expect("agent space should exist");
+        assert_eq!(agent.tabs.len(), 2);
+        assert!(agent.tabs[0].is_agent());
+        assert_eq!(agent.tabs[0].task_id.as_deref(), Some("t1"));
+        cx.notify();
+    });
+
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Verify Dia-style space card and Agent Space Card both render in the sidebar.
+    assert!(
+        window.debug_bounds("folder-block-folder-1").is_some(),
+        "Dia-style folder card should render"
+    );
+    assert!(
+        window.debug_bounds("agent-space-card").is_some(),
+        "Agent space card should render while agent has tabs"
+    );
+
+    // Clicking the Space card header shrinks/collapses it.
+    let header_bounds = window
+        .debug_bounds("folder-header-folder-1")
+        .expect("folder header should render");
+    window.simulate_click(header_bounds.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+    view.read_with(cx, |app, _| {
+        assert!(!app.active_space().folders[0].expanded);
+    });
+
+    view.update(cx, |app, cx| {
+        let id1 = app.agent_space().unwrap().tabs[0].id.clone();
+
+        // Watch Agent opens full-viewport without a Peek popup or switching workspaces.
+        app.watch_agent_tab(&id1);
+        assert_eq!(app.active_space, "personal");
+        assert!(app.peek.is_none());
+        assert_eq!(app.watching_agent_tab.as_deref(), Some(id1.as_str()));
+        assert_eq!(app.displayed_tab_id(), id1);
+        cx.notify();
+    });
+
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    view.update(cx, |app, cx| {
+        let id1 = app.agent_space().unwrap().tabs[0].id.clone();
+        let id2 = app.agent_space().unwrap().tabs[1].id.clone();
+
+        // Toggling watch off returns to the user's tab without closing the agent tab.
+        app.watch_agent_tab(&id1);
+        assert!(app.watching_agent_tab.is_none());
+        assert_eq!(app.displayed_tab_id(), "tab-1");
+        assert_eq!(app.agent_space().unwrap().tabs.len(), 2);
+
+        // Mark second tab failed and cleanup with keep_failed=true.
+        assert!(app.mark_agent_tab_failed(&id2, true));
+        let (closed, kept) = app.cleanup_agent_space(Some("t1"), Some(true));
+        assert_eq!(closed, 1);
+        assert_eq!(kept, 1);
+        assert_eq!(app.agent_space().unwrap().tabs.len(), 1);
+
+        // Force cleanup removes remaining tab and collapses empty Agent space.
+        let (closed, kept) = app.cleanup_agent_space(None, Some(false));
+        assert_eq!(closed, 1);
+        assert_eq!(kept, 0);
+        assert!(app.agent_space().is_none());
+        assert_eq!(app.active_space, "personal");
+        assert_eq!(app.active_tab_id(), "tab-1");
+        cx.notify();
+    });
+
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        window.debug_bounds("agent-space-card").is_none(),
+        "Agent space card should disappear once agent tabs are cleaned up"
+    );
 }

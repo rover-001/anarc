@@ -511,6 +511,10 @@ pub fn parse_client_command(input: &str) -> Result<AgentRequest, &'static str> {
             query: None,
         },
         "doctor" => AgentRequest::Doctor,
+        "cleanup" => AgentRequest::Cleanup {
+            task_id: parts.get(1).map(|s| s.to_string()),
+            keep_failed: None,
+        },
         "pause" => AgentRequest::Pause,
         "resume" => AgentRequest::Resume,
         "status" => AgentRequest::Status,
