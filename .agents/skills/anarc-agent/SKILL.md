@@ -17,6 +17,14 @@ Control is available via stdio MCP (`anarc-ctl mcp`) or direct CLI (`anarc-ctl <
 
 Never read Anarc source. On any error run `doctor` (CLI: `anarc-ctl doctor`) first. Errors say what to do next.
 
+## Autonomous Agent Space (Default Workflow)
+
+Never hijack, navigate, or modify the user's active workspace tabs unless the user explicitly asks you to act on the page they are currently viewing.
+
+1. **Open an isolated tab**: Call `tab(action="new", url="...", task_id="<id>")` (CLI: `anarc-ctl do 'tab new <url> task=<id>'`). By default (`bg=true`), this opens `agent-tab-N` in the hidden Agent space without switching workspaces or interrupting the user.
+2. **Target `tab_id` on every call**: Pass `tab_id="agent-tab-N"` (CLI: `--tab agent-tab-N`) to all subsequent `see`, `do`, `read`, `find`, `shot`, `eval`, `set_value`, `wait_for`, `upload`, and `scroll` calls. Omitting `tab_id` targets the user's active tab.
+3. **Clean up when done**: Call `tab(action="close_group", task_id="<id>")` (or `tab(action="close", target="agent-tab-N")`). Only pass `bg=false` (`--fg`) when the user explicitly wants the tab opened in their active workspace.
+
 ## Five Core Tools
 
 ### 1. `see`

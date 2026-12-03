@@ -591,7 +591,7 @@ fn get_tool_definitions() -> serde_json::Value {
         },
         {
             "name": "tab",
-            "description": format!("Manage tabs: new (--bg agent default), close, close_group, pin, unpin, fav, unfav, select. {RECOVERY}"),
+            "description": format!("Manage tabs: new (default bg Agent space -> agent-tab-N; pass tab_id to see/do/read), close, close_group, pin, unpin, fav, unfav, select. {RECOVERY}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -830,7 +830,7 @@ fn handle_mcp_request(
                         "name": "anarc",
                         "version": env!("CARGO_PKG_VERSION")
                     },
-                    "instructions": "Anarc browser control. Tips: (1) For Google Sheets/canvas grids, focus A1 with `set css=#t-name-box \"A1\" enter` and populate the whole table in 1 call via `do` `paste \"Col1\\tCol2\\nVal1\\tVal2\"` or `set_value` (`mode=\"paste\"`) — never fill cell-by-cell with Tab/type. (2) Use `read(mode=\"cards\")` for flight/search result lists. (3) Use `do` `split <url>` to open a second tab side-by-side in the active workspace."
+                    "instructions": "Anarc browser control. Autonomous workflow (default): NEVER hijack or navigate the user's active tab unless explicitly asked to act on the page they are viewing. Instead, start with `tab(action=\"new\", url=..., task_id=...)` to open an isolated background `agent-tab-N` in the Agent space, pass that `tab_id` to all `see`/`do`/`read`/`find`/`shot`/`eval`/`set_value`/`wait_for`/`upload`/`scroll` calls, and clean up with `tab(action=\"close_group\", task_id=...)` when done. Other tips: (1) For Google Sheets/canvas grids, focus A1 with `set css=#t-name-box \"A1\" enter` and populate the whole table in 1 call via `do` `paste \"Col1\\tCol2\\nVal1\\tVal2\"` or `set_value` (`mode=\"paste\"`) — never fill cell-by-cell with Tab/type. (2) Use `read(mode=\"cards\")` for flight/search result lists. (3) Only use `bg=false` or `do` `split <url>` when the user explicitly wants a tab visible in their active workspace."
                 }
             }))
         }
