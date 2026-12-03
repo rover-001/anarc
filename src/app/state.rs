@@ -104,18 +104,6 @@ pub(super) struct WebContextMenu {
     pub(super) download_url: Option<String>,
 }
 
-/// Arc-style peek: a link that would open a new tab is previewed in a floating
-/// overlay instead. `id` doubles as the CEF browser key so promoting the preview
-/// to a real tab keeps the live page (including its history and scroll state).
-#[derive(Clone, Debug)]
-pub(super) struct PeekState {
-    pub(super) id: String,
-    pub(super) space_id: String,
-    pub(super) title: String,
-    pub(super) url: String,
-    pub(super) incognito: bool,
-}
-
 #[derive(Clone)]
 pub(super) struct FolderContextMenu {
     pub(super) folder_id: String,
@@ -223,11 +211,6 @@ pub(crate) struct Anarc {
     pub(super) second_web_viewport: gpui_kit::Entity<WebViewport>,
     pub(super) third_web_viewport: gpui_kit::Entity<WebViewport>,
     pub(super) fourth_web_viewport: gpui_kit::Entity<WebViewport>,
-    pub(super) peek_web_viewport: gpui_kit::Entity<WebViewport>,
-    pub(super) peek: Option<PeekState>,
-    pub(super) stashed_peeks: std::collections::HashMap<(String, String), PeekState>,
-    pub(super) peek_serial: u64,
-    pub(crate) peek_focused: bool,
     pub(crate) focused_pane: usize,
     pub(super) split_ratio: f32,
     pub(super) split_ratio_y: f32,
@@ -271,9 +254,6 @@ pub(crate) struct Anarc {
     pub(super) find_was_open: bool,
     pub(super) find_closing: Option<u64>,
     pub(super) find_serial: u64,
-    pub(super) peek_last: Option<PeekState>,
-    pub(super) peek_closing: Option<(PeekState, u64)>,
-    pub(super) peek_closing_serial: u64,
     pub(super) plugins_menu_open: bool,
     pub(super) downloads_bubble_open: bool,
     pub(super) downloads_bubble_was_open: bool,

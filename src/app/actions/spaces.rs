@@ -156,7 +156,6 @@ impl Anarc {
         if self.active_space == id {
             return;
         }
-        self.stash_peek();
         let previous_space = self.active_space.clone();
         if let Some(to_index) = self.spaces.iter().position(|space| space.id == id) {
             let from_index = self
@@ -213,7 +212,6 @@ impl Anarc {
         }
         self.show_suggestions = false;
         self.active_space = id.to_owned();
-        self.restore_peek_for_active_tab();
         self.emit_plugin_text("space.switched", format!("{previous_space}\n{id}"));
         self.save_state();
     }
@@ -241,9 +239,6 @@ impl Anarc {
             cx.notify();
         });
         let previous_space = self.active_space.clone();
-        if previous_space != id {
-            self.stash_peek();
-        }
         self.close_app_page();
         self.plugins_menu_open = false;
         self.active_space = id.to_owned();
@@ -254,9 +249,6 @@ impl Anarc {
                 .is_none_or(|act| !space.tabs.iter().any(|t| t.id == *act))
         {
             space.active = space.tabs.first().map(|t| t.id.clone());
-        }
-        if previous_space != id {
-            self.restore_peek_for_active_tab();
         }
         let target_theme = crate::ui::visual::theme_for_space(self.active_space());
         crate::ui::visual::update_theme_caret(target_theme, cx);
@@ -396,14 +388,9 @@ impl Anarc {
             for tab in &self.spaces[idx].tabs {
                 self.engine.close_browser(&tab.id);
             }
-            if self.active_space == space_id {
-                self.close_peek();
-            }
-            self.close_stashed_peeks_for_space(space_id);
             self.spaces.remove(idx);
             if self.active_space == space_id {
                 self.active_space = self.spaces[0].id.clone();
-                self.restore_peek_for_active_tab();
             }
             self.save_state();
             if is_shared {

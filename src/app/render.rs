@@ -3,9 +3,6 @@ use super::*;
 // TEMPORARY benchmark hook.
 static BENCH_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(not(test))]
-use super::actions::peek::peek_layout;
-
 mod context_menus;
 mod dialogs;
 mod shell;
@@ -298,15 +295,10 @@ impl Render for Anarc {
                             }
                             let close_requests = this.engine.take_close_requests();
                             for tab_id in &close_requests {
-                                if this.peek.as_ref().is_some_and(|peek| peek.id == *tab_id) {
-                                    this.close_peek_from_page();
-                                } else if this.close_stashed_peek_from_page(tab_id) {
-                                } else {
-                                    // CEF can request a window close when Ctrl+W is
-                                    // handled by the web view. Keep pinned/favorite
-                                    // tabs in the sidebar, matching the app shortcut.
-                                    this.close_section_tab(tab_id);
-                                }
+                                // CEF can request a window close when Ctrl+W is
+                                // handled by the web view. Keep pinned/favorite
+                                // tabs in the sidebar, matching the app shortcut.
+                                this.close_section_tab(tab_id);
                             }
                             if !close_requests.is_empty() {
                                 cx.notify();
@@ -430,27 +422,13 @@ impl Render for Anarc {
                             this.last_cookie_sync = std::time::Instant::now();
                             this.sync_host_cookies_if_needed(false);
                         }
-                        let (visible_ids, split_active, peek_id) = this.visible_browser_panes();
+                        let (visible_ids, split_active) = this.visible_browser_panes();
                         let (dirty_tabs, has_root_updates) =
                             this.engine.collect_browser_updates(&visible_ids);
                         if has_root_updates {
                             for tab_id in &visible_ids {
                                 if let Some((title, url)) = this.engine.take_updates(tab_id)
                                 {
-                                    if peek_id.as_deref() == Some(tab_id.as_str()) {
-                                        if let Some(peek) = this.peek.as_mut() {
-                                            if let Some(title) =
-                                                title.filter(|t| !t.is_empty())
-                                            {
-                                                peek.title = title;
-                                            }
-                                            if let Some(url) = url.filter(|u| !u.is_empty())
-                                            {
-                                                peek.url = url;
-                                            }
-                                        }
-                                        continue;
-                                    }
                                     if let Some(tab) = this
                                         .active_space_mut()
                                         .tabs
@@ -486,7 +464,6 @@ impl Render for Anarc {
                                 &visible_ids,
                                 &dirty_tabs,
                                 split_active,
-                                peek_id.as_deref(),
                                 cx,
                             );
                             if has_peer_cursors || had_peer_cursors {
@@ -782,15 +759,11 @@ impl Render for Anarc {
                 .as_ref()
                 .map(|pair| pair.panes())
                 .unwrap_or_default();
-            let mut visible_ids = if pane_refs.is_empty() {
+            let visible_ids = if pane_refs.is_empty() {
                 vec![active_tab_id_string.as_str()]
             } else {
                 pane_refs
             };
-            let peek_visible = self.peek.as_ref().map(|peek| peek.id.clone());
-            if let Some(peek_id) = peek_visible.as_deref() {
-                visible_ids.push(peek_id);
-            }
             self.engine.set_visible_tabs(&visible_ids);
             let display = _window.display(cx);
             let window_bounds = _window.bounds();
@@ -823,74 +796,6 @@ impl Render for Anarc {
             }
         } else {
             self.engine.hide_all();
-        }
-
-        #[cfg(not(test))]
-        if let Some(peek) = self.peek.clone()
-            && self.engine.is_initialized()
-        {
-            let sidebar_on_right = visual::active_layout_preset()
-                .is_some_and(|preset| preset.sidebar_side.as_deref() == Some("right"));
-            let layout = peek_layout(
-                width,
-                height,
-                sidebar_width_f32,
-                sidebar_on_right,
-                visual::active_topbar_height(),
-            );
-            let zoom = self
-                .zoom_levels
-                .get(&url_host(&peek.url))
-                .copied()
-                .unwrap_or_else(|| {
-                    visual::zoom_level_for_factor(self.preferences.default_zoom_factor)
-                });
-            if !self.engine.has_browser(&peek.id) {
-                self.evict_excess_browsers(
-                    &[active_tab_id_string.as_str(), peek.id.as_str()],
-                    crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
-                );
-            }
-            if let Err(error) = self.engine.ensure_browser(
-                &peek.space_id,
-                &peek.id,
-                &peek.url,
-                layout.viewport_w,
-                layout.viewport_h,
-                0xFFFFFFFF,
-                zoom,
-                peek.incognito,
-            ) {
-                eprintln!("Anarc peek browser creation failed: {error}");
-            }
-            self.engine
-                .resize_browser(&peek.id, layout.viewport_w, layout.viewport_h);
-            let mut ids: Vec<String> = split_pair.as_ref().map_or_else(
-                || vec![active_tab_id_string.clone()],
-                |pair| pair.panes().into_iter().map(str::to_owned).collect(),
-            );
-            ids.push(peek.id.clone());
-            let refs = ids.iter().map(String::as_str).collect::<Vec<_>>();
-            self.engine.set_visible_tabs(&refs);
-            let display = _window.display(cx);
-            let window_bounds = _window.bounds();
-            let (screen_width, screen_height) = display
-                .map(|display| {
-                    let bounds = display.bounds();
-                    (
-                        f32::from(bounds.size.width) as i32,
-                        f32::from(bounds.size.height) as i32,
-                    )
-                })
-                .unwrap_or((width as i32, height as i32));
-            self.engine.set_screen_metrics(
-                &peek.id,
-                screen_width,
-                screen_height,
-                scale,
-                f32::from(window_bounds.origin.x) as i32,
-                f32::from(window_bounds.origin.y) as i32,
-            );
         }
 
         #[cfg(not(test))]
@@ -1202,7 +1107,7 @@ fn consent_button(
 
 #[cfg(not(test))]
 impl Anarc {
-    fn visible_browser_panes(&self) -> (smallvec::SmallVec<[String; 5]>, bool, Option<String>) {
+    fn visible_browser_panes(&self) -> (smallvec::SmallVec<[String; 5]>, bool) {
         let visible_ids = if self.is_watching_agent() {
             smallvec::smallvec![self.displayed_tab_id().to_string()]
         } else {
@@ -1220,12 +1125,7 @@ impl Anarc {
                 )
         };
         let split_active = visible_ids.len() > 1;
-        let peek_id = self.peek.as_ref().map(|peek| peek.id.clone());
-        let mut visible_ids = visible_ids;
-        if let Some(peek_id) = peek_id.clone() {
-            visible_ids.push(peek_id);
-        }
-        (visible_ids, split_active, peek_id)
+        (visible_ids, split_active)
     }
 
     fn update_browser_panes(
@@ -1233,7 +1133,6 @@ impl Anarc {
         visible_ids: &[String],
         dirty_tabs: &[&str],
         split_active: bool,
-        peek_id: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         let mut retired_images = Vec::new();
@@ -1270,7 +1169,7 @@ impl Anarc {
             // Skip the primary slot before checking dirtiness so an idle
             // primary pane can't suppress a secondary pane's frame.
             for (pane_index, pane_tab) in visible_ids.iter().take(4).enumerate().skip(1) {
-                if peek_id == Some(pane_tab.as_str()) || !dirty_tabs.contains(&pane_tab.as_str()) {
+                if !dirty_tabs.contains(&pane_tab.as_str()) {
                     continue;
                 }
                 let (image, cursor) = self
@@ -1295,24 +1194,6 @@ impl Anarc {
                     }
                 });
             }
-        }
-        if let Some(peek_id) = peek_id.filter(|id| dirty_tabs.contains(id)) {
-            let (image, cursor) = self
-                .engine
-                .take_viewport_frame(peek_id, &mut retired_images);
-            let popup = self.engine.take_popup_frame(peek_id, &mut retired_images);
-            self.peek_web_viewport.update(cx, |viewport, cx| {
-                let mut changed = viewport.set_content(
-                    peek_id.to_owned(),
-                    image,
-                    cursor,
-                    std::mem::take(&mut retired_images),
-                );
-                changed |= viewport.set_popup(popup);
-                if changed {
-                    cx.notify();
-                }
-            });
         }
     }
 }

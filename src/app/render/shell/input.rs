@@ -15,8 +15,6 @@ pub(super) fn with_key_handler(root: gpui_kit::Div, cx: &mut Context<Anarc>) -> 
         if !event.is_held && browser_modifier && !modifiers.shift && key == "w" {
             if this.app_page.is_some() {
                 this.close_app_page();
-            } else if this.peek.is_some() {
-                this.close_peek();
             } else {
                 this.close_active_tab();
             }
@@ -148,17 +146,6 @@ pub(super) fn with_key_handler(root: gpui_kit::Div, cx: &mut Context<Anarc>) -> 
             this.find_in_page(!modifiers.shift, true, cx);
             window.prevent_default();
             cx.stop_propagation();
-            return;
-        }
-        if !event.is_held
-            && matches!(key.as_str(), "escape" | "esc")
-            && this.peek.is_some()
-            && !this.show_find
-        {
-            this.close_peek();
-            window.prevent_default();
-            cx.stop_propagation();
-            cx.notify();
             return;
         }
         if matches!(key.as_str(), "escape" | "esc") {

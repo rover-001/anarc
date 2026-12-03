@@ -50,10 +50,6 @@ impl Anarc {
 
     pub(crate) fn activate_tab_in_active_space(&mut self, tab_id: &str) {
         self.watching_agent_tab = None;
-        let was_already_active = self.active_space().active.as_deref() == Some(tab_id);
-        if !was_already_active {
-            self.stash_peek();
-        }
         self.close_app_page();
         self.plugins_menu_open = false;
         self.tab_context_menu = None;
@@ -87,7 +83,6 @@ impl Anarc {
             if !was_already_active {
                 space.active = Some(tab_id.to_owned());
                 let _ = space;
-                self.restore_peek_for_active_tab();
                 self.emit_plugin_text("tab.activated", tab_id.to_owned());
             }
         }
@@ -387,7 +382,7 @@ impl Anarc {
         let title = if target_url == "about:blank" {
             "Agent tab".to_owned()
         } else {
-            super::peek::peek_title_for(target_url)
+            title_for_url(target_url)
         };
         let mut tab = Tab::new(&id, title, target_url);
         tab.owner = crate::model::TabOwner::Agent;
@@ -480,7 +475,6 @@ impl Anarc {
         crate::agent::telemetry::telemetry()
             .counters
             .note_tab_opened();
-        self.stash_peek();
         self.close_app_page();
         self.plugins_menu_open = false;
         self.tab_context_menu = None;
@@ -515,7 +509,6 @@ impl Anarc {
     /// off-the-record tab; leaving focuses the newest normal tab, creating one
     /// if the space has none. Incognito tabs are never closed implicitly.
     pub(crate) fn toggle_incognito(&mut self) {
-        self.stash_peek();
         self.close_app_page();
         self.plugins_menu_open = false;
         self.tab_context_menu = None;
@@ -676,14 +669,10 @@ impl Anarc {
             self.spaces
                 .retain(|s| !s.is_agent_space() || !s.tabs.is_empty());
         }
-        if is_active_space && was_active {
-            self.close_peek();
-        }
         if self.watching_agent_tab.as_deref() == Some(closed_tab_id.as_str()) {
             self.watching_agent_tab = None;
             self.reset_address_for_tab_change = true;
         }
-        self.close_stashed_peek_for_tab(&closing_space_id, &closed_tab_id);
         self.emit_plugin_text("tab.closed", closed_tab_id);
         if is_active_space && let Some(act) = activated_new_tab {
             self.activate_tab_in_active_space(&act);
@@ -809,11 +798,6 @@ impl Anarc {
                 Some(id)
             });
         }
-        if is_active_space && was_active {
-            self.close_peek();
-            self.restore_peek_for_active_tab();
-        }
-        self.close_stashed_peek_for_tab(&space_id, tab_id);
         self.save_state();
     }
     pub(crate) fn split_tabs(&mut self, first: &str, second: &str) -> bool {
@@ -993,8 +977,89 @@ impl Anarc {
         }
         self.save_state();
     }
-    /// Links that would normally open a new tab now surface as an Arc-style
-    /// peek overlay. The preview can be promoted with its "open in tab" button.
+    /// Opens a live background agent tab in the main viewport without switching
+    /// workspaces or pulling the tab into the user's space.
+    pub(in crate::app) fn watch_agent_tab(&mut self, tab_id: &str) {
+        if self.watching_agent_tab.as_deref() == Some(tab_id) {
+            self.watching_agent_tab = None;
+            self.reset_address_for_tab_change = true;
+            return;
+        }
+        let exists = self
+            .agent_space()
+            .is_some_and(|s| s.tabs.iter().any(|t| t.id == tab_id));
+        if !exists {
+            return;
+        }
+        self.close_app_page();
+        self.watching_agent_tab = Some(tab_id.to_owned());
+        self.reset_address_for_tab_change = true;
+    }
+
+    /// Opens a URL in a new tab in `space_id`, optionally reusing an existing
+    /// CEF `browser_id` (for sign-in/OAuth popups that keep `window.opener`).
+    fn open_url_in_new_tab(
+        &mut self,
+        space_id: &str,
+        url: String,
+        existing_browser_id: Option<String>,
+    ) {
+        let incognito = self.is_tab_incognito(self.active_tab_id());
+        let Some(space) = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == space_id)
+        else {
+            if let Some(browser_id) = existing_browser_id {
+                self.engine.close_browser(&browser_id);
+            }
+            return;
+        };
+        if let Some(ref browser_id) = existing_browser_id
+            && space.tabs.iter().any(|tab| tab.id == *browser_id)
+        {
+            space.active = Some(browser_id.clone());
+            let _ = space;
+            if self.active_space != space_id {
+                self.activate_space(space_id);
+            }
+            return;
+        }
+        let (id, state) = match existing_browser_id {
+            Some(browser_id) => (browser_id, TabState::Live),
+            None => (next_tab_id(space), TabState::Discarded),
+        };
+        let mut tab = Tab::new(&id, title_for_url(&url), url);
+        tab.state = state;
+        tab.incognito = incognito;
+        space.tabs.push(tab);
+        space.active = Some(id.clone());
+        let _ = space;
+
+        crate::agent::telemetry::telemetry()
+            .counters
+            .note_tab_opened();
+        self.watching_agent_tab = None;
+        self.close_app_page();
+        self.plugins_menu_open = false;
+        self.tab_context_menu = None;
+        self.space_context_menu = None;
+        self.folder_context_menu = None;
+        self.web_context_menu = None;
+        self.theme_editor = None;
+        self.show_suggestions = false;
+        self.address_editing = false;
+        self.reset_address_for_tab_change = true;
+        self.added_tab = Some((space_id.to_owned(), id.clone(), Instant::now()));
+        if self.active_space != space_id {
+            self.activate_space(space_id);
+        }
+        self.sidebar_scroll.scroll_to_bottom();
+        self.emit_plugin_text("tab.created", id);
+        self.save_state();
+    }
+
+    /// Links or scripts that request a new tab open normally as a tab in the space.
     pub(in crate::app) fn open_popup_tab(&mut self, space_id: &str, url: String) {
         let url = match self
             .plugins
@@ -1010,47 +1075,21 @@ impl Anarc {
             Some(crate::plugin::EventPayload::Text(redirected)) => redirected,
             _ => url,
         };
-        if !self.spaces.iter().any(|space| space.id == space_id) {
-            return;
-        }
-        if self.active_space != space_id {
-            self.activate_space(space_id);
-        }
-        self.open_peek(space_id, url);
-        self.save_state();
+        self.open_url_in_new_tab(space_id, url, None);
     }
 
-    /// Shows a window CEF created for the page (sign-in and OAuth popups) in
-    /// the peek overlay. The browser already exists and keeps its
-    /// `window.opener`, so nothing is created here; the overlay just points at
-    /// it. Closing the overlay, or the page calling `window.close()`, ends it.
+    /// Opens a window CEF created for the page (sign-in and OAuth popups) as a
+    /// normal tab while preserving its `browser_id` and `window.opener`.
     pub(in crate::app) fn show_popup_window(
         &mut self,
         space_id: &str,
         url: String,
         browser_id: String,
     ) {
-        if !self.spaces.iter().any(|space| space.id == space_id) {
-            self.engine.close_browser(&browser_id);
-            return;
-        }
-        if self.active_space != space_id {
-            self.activate_space(space_id);
-        }
-        if self.peek.as_ref().is_some_and(|peek| peek.id == browser_id) {
-            return;
-        }
-        self.close_peek();
-        let incognito = self.is_tab_incognito(&browser_id);
-        self.emit_plugin_text("peek.opened", url.clone());
-        self.peek = Some(crate::app::state::PeekState {
-            id: browser_id,
-            space_id: space_id.to_owned(),
-            title: super::peek::peek_title_for(&url),
-            url,
-            incognito,
-        });
-        self.peek_focused = false;
-        self.save_state();
+        self.open_url_in_new_tab(space_id, url, Some(browser_id));
     }
+}
+
+pub(in crate::app) fn title_for_url(url: &str) -> String {
+    crate::shield::url_host(url).unwrap_or_else(|| url.to_owned())
 }

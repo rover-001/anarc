@@ -2,7 +2,6 @@ mod folders;
 mod navigation;
 mod palette;
 mod panels;
-pub(super) mod peek;
 mod plugins;
 mod presence;
 mod resize;
@@ -258,9 +257,6 @@ impl Anarc {
         let root_entity = cx.weak_entity();
         let fourth_web_viewport =
             cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
-        let root_entity = cx.weak_entity();
-        let peek_web_viewport =
-            cx.new(|_| WebViewport::new(root_entity, browser_focus_handle.clone()));
         let address_subscription =
             cx.subscribe(&address, |this: &mut Anarc, _, event, cx| match event {
                 InputEvent::PressEnter { .. } => {
@@ -349,11 +345,6 @@ impl Anarc {
             second_web_viewport,
             third_web_viewport,
             fourth_web_viewport,
-            peek_web_viewport,
-            peek: None,
-            stashed_peeks: std::collections::HashMap::new(),
-            peek_serial: 0,
-            peek_focused: false,
             focused_pane: 0,
             split_ratio: 0.5,
             split_ratio_y: 0.5,
@@ -415,9 +406,6 @@ impl Anarc {
             find_was_open: false,
             find_closing: None,
             find_serial: 0,
-            peek_last: None,
-            peek_closing: None,
-            peek_closing_serial: 0,
             plugins_menu_open: false,
             downloads_bubble_open: false,
             downloads_bubble_was_open: false,
@@ -831,14 +819,7 @@ impl Anarc {
     }
     /// Enforces the hard cap on simultaneously live CEF browsers before creating a new one.
     pub(crate) fn evict_excess_browsers(&mut self, keep: &[&str], max_live: usize) {
-        let mut protected: Vec<String> = keep.iter().map(|id| (*id).to_owned()).collect();
-        for peek in self.stashed_peeks.values() {
-            if !protected.iter().any(|id| id == &peek.id) {
-                protected.push(peek.id.clone());
-            }
-        }
-        let protected_refs: Vec<&str> = protected.iter().map(String::as_str).collect();
-        let evicted = self.engine.discard_excess(&protected_refs, max_live);
+        let evicted = self.engine.discard_excess(keep, max_live);
         for _ in &evicted {
             crate::agent::telemetry::telemetry()
                 .counters
@@ -863,7 +844,6 @@ impl Anarc {
     }
     pub(crate) fn focus_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.browser_focused = true;
-        self.peek_focused = false;
         self.show_suggestions = false;
         self.selected_suggestion = None;
         // A stale edit flag would route the next Return to address navigation
@@ -881,9 +861,6 @@ impl Anarc {
             for tab_id in pair.panes() {
                 self.engine.set_focus(tab_id, false);
             }
-        }
-        if let Some(peek_id) = self.peek.as_ref().map(|peek| peek.id.clone()) {
-            self.engine.set_focus(&peek_id, false);
         }
         let tab_id = self.focused_tab_id().to_string();
         self.engine.set_focus(&tab_id, true);

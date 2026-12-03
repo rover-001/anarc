@@ -95,12 +95,6 @@ pub struct WebViewport {
     pinch_preview: Option<PinchPreview>,
     /// Whether a touch/trackpad pinch gesture is currently active between Started and Ended.
     pinch_active: bool,
-    /// Absolute window-space origin of this viewport. Used by the peek overlay,
-    /// which floats outside the regular content column.
-    origin_override: Option<(f32, f32)>,
-    /// Peek viewports input focus from `peek_focused` instead of the split pane
-    /// index and skip the card-edge chrome ring.
-    peek_mode: bool,
 }
 
 impl WebViewport {
@@ -133,17 +127,7 @@ impl WebViewport {
             scroll_motion: ScrollMotion::default(),
             pinch_preview: None,
             pinch_active: false,
-            origin_override: None,
-            peek_mode: false,
         }
-    }
-
-    pub fn set_origin_override(&mut self, origin: Option<(f32, f32)>) -> bool {
-        std::mem::replace(&mut self.origin_override, origin) != origin
-    }
-
-    pub fn set_peek_mode(&mut self, peek_mode: bool) -> bool {
-        std::mem::replace(&mut self.peek_mode, peek_mode) != peek_mode
     }
 
     pub fn set_split_grid(&mut self, split_grid: bool) -> bool {
@@ -158,30 +142,12 @@ impl WebViewport {
         std::mem::replace(&mut self.pane_y_offset, pane_y_offset) != pane_y_offset
     }
 
-    pub fn has_content(&self) -> bool {
-        self.image.is_some() || self.previous_image.is_some() || !self.tab_id.is_empty()
-    }
-
     pub fn set_popup(&mut self, popup: Option<crate::engine::PopupFrame>) -> bool {
         if self.popup == popup {
             return false;
         }
         self.popup = popup;
         true
-    }
-
-    /// Drops the current frame and tab binding when the peek overlay closes.
-    pub fn clear_content(&mut self) {
-        self.cancel_pinch();
-        self.scroll_motion.cancel();
-        self.tab_id.clear();
-        self.image = None;
-        self.popup = None;
-        self.previous_image = None;
-        self.resize_source_image = None;
-        self.transition_tab = None;
-        self.transition_waiting_for_image = false;
-        self.transition_cleanup_scheduled = false;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -375,32 +341,6 @@ fn browser_point_in_pane(
     };
     let y = (f32::from(position.y) - top - pane_y_offset).max(0.0) as i32;
     (x, y)
-}
-
-/// Floating viewports (peek) know their exact window-space origin instead of
-/// deriving it from the sidebar/topbar layout.
-fn browser_point_at(
-    position: gpui_kit::Point<gpui_kit::Pixels>,
-    sidebar_width: f32,
-    pane_offset: f32,
-    pane_y_offset: f32,
-    fullscreen: bool,
-    origin_override: Option<(f32, f32)>,
-) -> (i32, i32) {
-    if let Some((left, top)) = origin_override {
-        (
-            (f32::from(position.x) - left).max(0.0) as i32,
-            (f32::from(position.y) - top - pane_y_offset).max(0.0) as i32,
-        )
-    } else {
-        browser_point_in_pane(
-            position,
-            sidebar_width,
-            pane_offset,
-            pane_y_offset,
-            fullscreen,
-        )
-    }
 }
 
 #[cfg(test)]

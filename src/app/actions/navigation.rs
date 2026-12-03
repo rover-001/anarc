@@ -68,20 +68,13 @@ impl Anarc {
         self.change_zoom_for_tab(&active_id, delta);
     }
 
-    /// URL a zoom target is showing. Covers sidebar tabs, split panes and the
-    /// peek overlay (whose browser id is not part of any space).
+    /// URL a zoom target is showing.
     fn zoom_target_url(&self, target_tab_id: &str) -> Option<String> {
         self.spaces
             .iter()
             .flat_map(|space| space.tabs.iter())
             .find(|tab| tab.id == target_tab_id)
             .map(|tab| tab.url.clone())
-            .or_else(|| {
-                self.peek
-                    .as_ref()
-                    .filter(|peek| peek.id == target_tab_id)
-                    .map(|peek| peek.url.clone())
-            })
     }
 
     pub(crate) fn change_zoom_for_tab(&mut self, target_tab_id: &str, delta: f64) {
@@ -137,7 +130,6 @@ impl Anarc {
             .clear();
     }
     pub(in crate::app) fn navigate(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
-        self.close_peek();
         self.show_suggestions = false;
         self.selected_suggestion = None;
         self.address_editing = false;
@@ -176,7 +168,6 @@ impl Anarc {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_peek();
         self.show_suggestions = false;
         self.selected_suggestion = None;
         self.address_editing = false;

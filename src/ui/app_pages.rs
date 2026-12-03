@@ -529,7 +529,7 @@ fn settings_content(
             .child(section(
                 "Dialogs & overlays",
                 vec![
-                    ("Esc", "Close palette, peek, or menu"),
+                    ("Esc", "Close palette or menu"),
                     ("↑ / ↓", "Move palette selection"),
                     ("Enter", "Run selected command"),
                 ],

@@ -26,7 +26,6 @@ impl Anarc {
         let changed = space.active.as_deref() != Some(active_id.as_str());
         let _ = space;
         if changed {
-            self.stash_peek();
             if let Some(space) = self
                 .spaces
                 .iter_mut()
@@ -34,7 +33,6 @@ impl Anarc {
             {
                 space.active = Some(active_id.clone());
             }
-            self.restore_peek_for_active_tab();
         }
         self.close_app_page();
         self.plugins_menu_open = false;
@@ -58,7 +56,6 @@ impl Anarc {
             let active_id = tab.id.clone();
             let changed = space.active.as_deref() != Some(active_id.as_str());
             if changed {
-                self.stash_peek();
                 if let Some(space) = self
                     .spaces
                     .iter_mut()
@@ -66,7 +63,6 @@ impl Anarc {
                 {
                     space.active = Some(active_id.clone());
                 }
-                self.restore_peek_for_active_tab();
             }
             self.close_app_page();
             self.plugins_menu_open = false;

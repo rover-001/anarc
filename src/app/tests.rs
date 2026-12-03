@@ -113,15 +113,6 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
             let focus_handle = cx.focus_handle();
             cx.new(|_| WebViewport::new(root_entity, focus_handle))
         },
-        peek_web_viewport: {
-            let root_entity = cx.weak_entity();
-            let focus_handle = cx.focus_handle();
-            cx.new(|_| WebViewport::new(root_entity, focus_handle))
-        },
-        peek: None,
-        stashed_peeks: std::collections::HashMap::new(),
-        peek_serial: 0,
-        peek_focused: false,
         focused_pane: 0,
         split_ratio: 0.5,
         split_ratio_y: 0.5,
@@ -180,9 +171,6 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         find_was_open: false,
         find_closing: None,
         find_serial: 0,
-        peek_last: None,
-        peek_closing: None,
-        peek_closing_serial: 0,
         plugins_menu_open: false,
         downloads_bubble_open: false,
         downloads_bubble_was_open: false,
@@ -2161,7 +2149,7 @@ fn take_close_requests_drains_queued_tabs() {
 }
 
 #[gpui::test]
-fn open_popup_tab_shows_a_peek_overlay_instead_of_a_new_tab(cx: &mut gpui::TestAppContext) {
+fn open_popup_tab_opens_a_normal_new_tab(cx: &mut gpui::TestAppContext) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -2176,62 +2164,14 @@ fn open_popup_tab_shows_a_peek_overlay_instead_of_a_new_tab(cx: &mut gpui::TestA
         let tabs_before = app.active_space().tabs.len();
         app.open_popup_tab("personal", "https://accounts.example.com/oauth".to_string());
         assert_eq!(app.active_space, "personal");
-        assert_eq!(app.active_space().tabs.len(), tabs_before);
-        let peek = app.peek.as_ref().expect("popup opens a peek overlay");
-        assert_eq!(peek.url, "https://accounts.example.com/oauth");
-        assert!(peek.id.starts_with("personal-peek-"));
-        assert_eq!(app.active_tab_id(), "tab-1");
-    });
-}
-
-#[gpui::test]
-fn peek_promotes_to_a_live_tab_keeping_its_browser_id(cx: &mut gpui::TestAppContext) {
-    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (_, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| test_app(window, cx))
-        })
-        .expect("open test window")
-    });
-    view.update(cx, |app, _| {
-        app.open_popup_tab("personal", "https://example.com/docs".to_string());
-        let peek_id = app.peek.as_ref().expect("peek open").id.clone();
-        app.open_peek_in_tab();
-        assert!(app.peek.is_none());
-        assert_eq!(app.active_tab_id(), peek_id);
-        let tab = app
+        assert_eq!(app.active_space().tabs.len(), tabs_before + 1);
+        let new_tab = app
             .active_space()
             .tabs
-            .iter()
-            .find(|tab| tab.id == peek_id)
-            .expect("promoted tab exists");
-        assert_eq!(tab.url, "https://example.com/docs");
-        assert_eq!(tab.state, TabState::Live);
-    });
-}
-
-#[gpui::test]
-fn closing_a_peek_removes_it_and_restores_the_active_tab(cx: &mut gpui::TestAppContext) {
-    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (_, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| test_app(window, cx))
-        })
-        .expect("open test window")
-    });
-    view.update(cx, |app, _| {
-        app.open_popup_tab("personal", "https://example.com".to_string());
-        assert!(app.peek.is_some());
-        app.close_peek();
-        assert!(app.peek.is_none());
-        assert_eq!(app.active_tab_id(), "tab-1");
-        assert_eq!(app.active_space().tabs.len(), 1);
+            .last()
+            .expect("new tab exists");
+        assert_eq!(new_tab.url, "https://accounts.example.com/oauth");
+        assert_eq!(app.active_tab_id(), new_tab.id);
     });
 }
 
@@ -2268,7 +2208,7 @@ fn address_bar_select_all_then_paste_replaces_the_text(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
-fn sign_in_popups_show_their_cef_window_in_the_peek_overlay(cx: &mut gpui::TestAppContext) {
+fn sign_in_popups_open_as_live_tabs_keeping_their_browser_id(cx: &mut gpui::TestAppContext) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -2288,19 +2228,24 @@ fn sign_in_popups_show_their_cef_window_in_the_peek_overlay(cx: &mut gpui::TestA
             "personal-popup-7".to_string(),
         );
         assert_eq!(app.active_space, "personal");
-        assert_eq!(app.active_space().tabs.len(), tabs_before);
-        let peek = app.peek.as_ref().expect("popup window shows in the peek overlay");
-        assert_eq!(peek.id, "personal-popup-7");
+        assert_eq!(app.active_space().tabs.len(), tabs_before + 1);
+        assert_eq!(app.active_tab_id(), "personal-popup-7");
+        let tab = app
+            .active_space()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == "personal-popup-7")
+            .expect("popup tab exists");
         assert_eq!(
-            peek.url,
+            tab.url,
             "https://accounts.google.com/v3/signin/accountchooser?client_id=abc&redirect_uri=https%3A%2F%2Fclaude.ai"
         );
-        assert_eq!(app.active_tab_id(), "tab-1");
+        assert_eq!(tab.state, TabState::Live);
     });
 }
 
 #[gpui::test]
-fn page_closing_its_popup_window_only_dismisses_the_peek(cx: &mut gpui::TestAppContext) {
+fn page_closing_its_popup_window_closes_its_tab(cx: &mut gpui::TestAppContext) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -2318,69 +2263,10 @@ fn page_closing_its_popup_window_only_dismisses_the_peek(cx: &mut gpui::TestAppC
             "https://accounts.google.com/signin".to_string(),
             "personal-popup-8".to_string(),
         );
-        app.close_peek_from_page();
-        assert!(app.peek.is_none());
+        assert_eq!(app.active_space().tabs.len(), tabs_before + 1);
+        app.close_section_tab("personal-popup-8");
         assert_eq!(app.active_space().tabs.len(), tabs_before);
         assert_eq!(app.active_tab_id(), "tab-1");
-    });
-}
-
-#[gpui::test]
-fn popup_survives_switching_away_and_back_to_tab(cx: &mut gpui::TestAppContext) {
-    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (_, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| test_app(window, cx))
-        })
-        .expect("open test window")
-    });
-    view.update(cx, |app, _| {
-        assert_eq!(app.active_tab_id(), "tab-1");
-        app.show_popup_window(
-            "personal",
-            "https://accounts.google.com/o/oauth2/auth".to_string(),
-            "personal-popup-9".to_string(),
-        );
-        assert!(app.peek.is_some());
-
-        app.activate_tab_in_active_space("tab-2");
-        assert_eq!(app.active_tab_id(), "tab-2");
-        assert!(app.peek.is_none(), "popup should not cover other tabs");
-
-        app.activate_tab_in_active_space("tab-1");
-        assert_eq!(app.active_tab_id(), "tab-1");
-        let restored = app.peek.as_ref().expect("popup should restore on return");
-        assert_eq!(restored.id, "personal-popup-9");
-        assert_eq!(restored.url, "https://accounts.google.com/o/oauth2/auth");
-    });
-}
-
-#[gpui::test]
-fn closing_tab_with_stashed_popup_closes_its_stashed_peek(cx: &mut gpui::TestAppContext) {
-    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (_, view) = cx.update(|cx| {
-        gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| test_app(window, cx))
-        })
-        .expect("open test window")
-    });
-    view.update(cx, |app, _| {
-        app.show_popup_window(
-            "personal",
-            "https://accounts.google.com/signin".to_string(),
-            "personal-popup-10".to_string(),
-        );
-        app.activate_tab_in_active_space("tab-2");
-        assert!(!app.stashed_peeks.is_empty());
-
-        assert!(app.close_tab_by_id("tab-1"));
-        assert!(app.stashed_peeks.is_empty());
     });
 }
 
@@ -2770,10 +2656,9 @@ fn agent_background_tabs_stay_isolated_and_clean_up(cx: &mut gpui::TestAppContex
     view.update(cx, |app, cx| {
         let id1 = app.agent_space().unwrap().tabs[0].id.clone();
 
-        // Watch Agent opens full-viewport without a Peek popup or switching workspaces.
+        // Watch Agent opens full-viewport without switching workspaces.
         app.watch_agent_tab(&id1);
         assert_eq!(app.active_space, "personal");
-        assert!(app.peek.is_none());
         assert_eq!(app.watching_agent_tab.as_deref(), Some(id1.as_str()));
         assert_eq!(app.displayed_tab_id(), id1);
         cx.notify();

@@ -217,8 +217,6 @@ impl Render for WebViewport {
         let sidebar_middle_down = self.sidebar_width;
         let sidebar_middle_up = self.sidebar_width;
         let fullscreen = self.fullscreen;
-        let origin_override = self.origin_override;
-        let peek_mode = self.peek_mode;
         let drop_parent = self.parent.clone();
         let pane_drop_parent = self.parent.clone();
         let drop_tab_id = self.tab_id.clone();
@@ -227,14 +225,6 @@ impl Render for WebViewport {
         let radius = CARD_RADIUS;
         let corner_radii = if fullscreen {
             Corners::default()
-        } else if peek_mode {
-            let inner_r = (radius - 1.0).max(0.0);
-            Corners {
-                top_left: px(0.0),
-                top_right: px(0.0),
-                bottom_right: px(inner_r),
-                bottom_left: px(inner_r),
-            }
         } else if self.split_layout {
             if self.split_grid {
                 let top = matches!(self.pane_index, 0 | 1);
@@ -317,11 +307,7 @@ impl Render for WebViewport {
                 cx.listener(move |_, event: &gpui_kit::KeyDownEvent, window, cx| {
                     let handled = parent_key_down
                         .update(cx, |this, cx| {
-                            let focus_matches = if peek_mode {
-                                this.peek_focused
-                            } else {
-                                this.focused_pane == pane_index
-                            };
+                            let focus_matches = this.focused_pane == pane_index;
                             if !this.browser_focused
                                 || !focus_matches
                                 || Anarc::is_app_shortcut_for_view(
@@ -432,11 +418,7 @@ impl Render for WebViewport {
                 cx.listener(move |_, event: &gpui_kit::KeyUpEvent, window, cx| {
                     let handled = parent_key_up
                         .update(cx, |this, _| {
-                            let focus_matches = if peek_mode {
-                                this.peek_focused
-                            } else {
-                                this.focused_pane == pane_index
-                            };
+                            let focus_matches = this.focused_pane == pane_index;
                             if !this.browser_focused
                                 || !focus_matches
                                 || Anarc::is_app_shortcut_for_view(
@@ -466,24 +448,19 @@ impl Render for WebViewport {
                     this.scroll_motion.cancel();
                     let parent = parent_down.clone();
                     let tab_id = tab_id_down.clone();
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         down_sidebar,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     parent
                         .update(cx, |this, cx| {
-                            if peek_mode {
-                                this.focus_peek_browser(window, cx);
-                            } else {
-                                if this.current_split_pair().is_some() {
-                                    this.set_focused_pane(pane_index);
-                                }
-                                this.focus_browser(window, cx);
+                            if this.current_split_pair().is_some() {
+                                this.set_focused_pane(pane_index);
                             }
+                            this.focus_browser(window, cx);
                             this.engine.send_mouse_click(
                                 &tab_id,
                                 x,
@@ -501,13 +478,12 @@ impl Render for WebViewport {
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
                 cx.listener(move |this, event: &gpui_kit::MouseUpEvent, _, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         up_sidebar,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     parent_up
                         .update(cx, |this, _| {
@@ -527,27 +503,22 @@ impl Render for WebViewport {
             .on_mouse_down(
                 gpui_kit::MouseButton::Right,
                 cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         sidebar_right_down,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     let screen_x = f32::from(event.position.x);
                     let screen_y = f32::from(event.position.y);
                     let menu_tab_id = tab_id_right_down.clone();
                     parent_right_down
                         .update(cx, |this, cx| {
-                            if peek_mode {
-                                this.focus_peek_browser(window, cx);
-                            } else {
-                                if this.current_split_pair().is_some() {
-                                    this.set_focused_pane(pane_index);
-                                }
-                                this.focus_browser(window, cx);
+                            if this.current_split_pair().is_some() {
+                                this.set_focused_pane(pane_index);
                             }
+                            this.focus_browser(window, cx);
                             this.pending_web_context_menu_pos =
                                 Some((menu_tab_id, screen_x, screen_y));
                             this.engine.send_mouse_click(
@@ -567,13 +538,12 @@ impl Render for WebViewport {
             .on_mouse_up(
                 gpui_kit::MouseButton::Right,
                 cx.listener(move |this, event: &gpui_kit::MouseUpEvent, _, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         sidebar_right_up,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     let screen_x = f32::from(event.position.x);
                     let screen_y = f32::from(event.position.y);
@@ -597,24 +567,19 @@ impl Render for WebViewport {
             .on_mouse_down(
                 gpui_kit::MouseButton::Middle,
                 cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         sidebar_middle_down,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     parent_middle_down
                         .update(cx, |this, cx| {
-                            if peek_mode {
-                                this.focus_peek_browser(window, cx);
-                            } else {
-                                if this.current_split_pair().is_some() {
-                                    this.set_focused_pane(pane_index);
-                                }
-                                this.focus_browser(window, cx);
+                            if this.current_split_pair().is_some() {
+                                this.set_focused_pane(pane_index);
                             }
+                            this.focus_browser(window, cx);
                             this.engine.send_mouse_click(
                                 &tab_id_middle_down,
                                 x,
@@ -631,13 +596,12 @@ impl Render for WebViewport {
             .on_mouse_up(
                 gpui_kit::MouseButton::Middle,
                 cx.listener(move |this, event: &gpui_kit::MouseUpEvent, _, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         sidebar_middle_up,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     parent_middle_up
                         .update(cx, |this, _| {
@@ -672,13 +636,12 @@ impl Render for WebViewport {
             )
             .on_mouse_move(
                 cx.listener(move |this, event: &gpui_kit::MouseMoveEvent, _, cx| {
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         event.position,
                         move_sidebar,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     parent_move
                         .update(cx, |this, _| {
@@ -722,13 +685,12 @@ impl Render for WebViewport {
             }))
             .on_pinch(cx.listener(
                 move |this, event: &gpui_kit::PinchEvent, window, cx| {
-                    let (x, y) = browser_point_at(
+                    let (x, y) = browser_point_in_pane(
                         event.position,
                         this.sidebar_width,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     );
                     let viewport_size = this.image.as_ref().map_or((1.0, 1.0), |image| {
                         let size = image.size(0);
@@ -760,13 +722,12 @@ impl Render for WebViewport {
             ))
             .on_scroll(
                 cx.listener(move |this, event: &gpui_kit::ScrollEvent, window, cx| {
-                    let (x, y) = browser_point_at(
+                    let (x, y) = browser_point_in_pane(
                         event.position,
                         scroll_sidebar,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     );
                     if event.touch_phase == gpui_kit::TouchPhase::Cancelled {
                         this.scroll_motion.cancel();
@@ -845,13 +806,12 @@ impl Render for WebViewport {
                     if paths.is_empty() {
                         return;
                     }
-                    let (x, y) = this.map_browser_point(browser_point_at(
+                    let (x, y) = this.map_browser_point(browser_point_in_pane(
                         window.mouse_position(),
                         drop_sidebar,
                         pane_offset,
                         pane_y_offset,
                         fullscreen,
-                        origin_override,
                     ));
                     let _ = drop_parent.update(cx, |this, _| {
                         this.engine.send_drag_drop_files(&drop_tab_id, &paths, x, y);
@@ -1057,7 +1017,7 @@ impl Render for WebViewport {
                 let app = app.read(cx);
                 app.folder_drag_source_id.is_none() && app.space_drag_source_id.is_none()
             });
-        if dragging_tab && !peek_mode && !self.fullscreen {
+        if dragging_tab && !self.fullscreen {
             viewport = viewport.child(
                 div()
                     .absolute()
