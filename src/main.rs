@@ -25,6 +25,8 @@ use gpui_kit::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 
 fn main() {
     #[cfg(target_os = "linux")]
+    set_instance_lock_cloexec();
+    #[cfg(target_os = "linux")]
     {
         if std::env::var_os("ANARC_PTRACE").is_some() {
             unsafe extern "C" {
@@ -152,4 +154,78 @@ fn handle_import_cli() -> bool {
         }
     }
     true
+}
+
+/// Marks the launcher's inherited `flock` fd (fd 9) close-on-exec so background
+/// helpers like `wl-copy` and CEF subprocesses do not keep the slot lock held
+/// after the browser exits.
+#[cfg(target_os = "linux")]
+fn set_instance_lock_cloexec() {
+    let Ok(target) = std::fs::read_link("/proc/self/fd/9") else {
+        return;
+    };
+    let is_instance_lock = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("anarc") && name.ends_with(".lock"));
+    if !is_instance_lock {
+        return;
+    }
+    set_fd_cloexec(9);
+}
+
+#[cfg(target_os = "linux")]
+fn set_fd_cloexec(fd: std::os::raw::c_int) -> bool {
+    const F_GETFD: std::os::raw::c_int = 1;
+    const F_SETFD: std::os::raw::c_int = 2;
+    const FD_CLOEXEC: std::os::raw::c_int = 1;
+    unsafe extern "C" {
+        fn fcntl(
+            fd: std::os::raw::c_int,
+            cmd: std::os::raw::c_int,
+            ...
+        ) -> std::os::raw::c_int;
+    }
+    unsafe {
+        let flags = fcntl(fd, F_GETFD);
+        if flags < 0 {
+            return false;
+        }
+        fcntl(fd, F_SETFD, flags | FD_CLOEXEC) != -1
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::set_fd_cloexec;
+    use std::os::fd::AsRawFd;
+
+    #[test]
+    fn set_fd_cloexec_marks_descriptor_close_on_exec() {
+        const F_GETFD: std::os::raw::c_int = 1;
+        const F_SETFD: std::os::raw::c_int = 2;
+        const FD_CLOEXEC: std::os::raw::c_int = 1;
+        unsafe extern "C" {
+            fn fcntl(
+                fd: std::os::raw::c_int,
+                cmd: std::os::raw::c_int,
+                ...
+            ) -> std::os::raw::c_int;
+        }
+
+        let file = std::fs::File::open("/dev/null").expect("open /dev/null");
+        let fd = file.as_raw_fd();
+        unsafe {
+            let flags = fcntl(fd, F_GETFD);
+            assert!(flags >= 0);
+            assert_ne!(fcntl(fd, F_SETFD, flags & !FD_CLOEXEC), -1);
+            assert_eq!(fcntl(fd, F_GETFD) & FD_CLOEXEC, 0);
+        }
+
+        assert!(set_fd_cloexec(fd));
+
+        unsafe {
+            assert_ne!(fcntl(fd, F_GETFD) & FD_CLOEXEC, 0);
+        }
+    }
 }
