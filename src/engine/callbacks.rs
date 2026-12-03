@@ -1866,6 +1866,7 @@ cef::wrap_download_handler! {
             let suggested_file_name = item.suggested_file_name();
             let name = suggested_name
                 .map(ToString::to_string)
+                .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| CefStringUtf16::from(&suggested_file_name).to_string());
             // A poisoned lock must not let a file land on disk with no record:
             // the Downloads page would never learn about it.
@@ -1922,7 +1923,12 @@ cef::wrap_download_handler! {
             let complete = item.is_complete() != 0;
             let canceled = item.is_canceled() != 0 || item.is_interrupted() != 0;
             if let Ok(mut events) = self.events.lock()
-                && let Some(record) = events.downloads.iter_mut().find(|record| record.id == item.id()) {
+                && let Some(record) = events
+                    .downloads
+                    .iter_mut()
+                    .rev()
+                    .find(|record| record.id == item.id())
+            {
                     record.received_bytes = received;
                     record.total_bytes = total;
                     record.complete = complete;
@@ -1942,17 +1948,75 @@ cef::wrap_download_handler! {
     }
 }
 
-fn unique_download_path(name: &str, reserved: &[DownloadRecord]) -> PathBuf {
-    let downloads = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Downloads");
-    if let Err(error) = std::fs::create_dir_all(&downloads) {
+fn resolve_downloads_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_DOWNLOAD_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    #[cfg(target_os = "linux")]
+    if let Some(ref home_dir) = home {
+        let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home_dir.join(".config"));
+        if let Ok(contents) = std::fs::read_to_string(config_dir.join("user-dirs.dirs"))
+            && let Some(dir) = parse_xdg_download_dir(&contents, home_dir)
+        {
+            return dir;
+        }
+    }
+    home.unwrap_or_else(std::env::temp_dir).join("Downloads")
+}
+
+#[cfg(target_os = "linux")]
+fn parse_xdg_download_dir(contents: &str, home_dir: &Path) -> Option<PathBuf> {
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("XDG_DOWNLOAD_DIR=") else {
+            continue;
+        };
+        let value = rest.trim().trim_matches('"');
+        if value.is_empty() {
+            continue;
+        }
+        if let Some(rel) = value.strip_prefix("$HOME/") {
+            return Some(home_dir.join(rel));
+        }
+        if value == "$HOME" {
+            return Some(home_dir.to_path_buf());
+        }
+        let path = PathBuf::from(value);
+        if path.is_absolute() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn ensure_writable_downloads_dir() -> PathBuf {
+    let primary = resolve_downloads_dir();
+    if std::fs::create_dir_all(&primary).is_ok() {
+        return primary;
+    }
+    eprintln!(
+        "Anarc cannot create download directory {}, falling back to temp dir",
+        primary.display()
+    );
+    let fallback = std::env::temp_dir().join("anarc-downloads");
+    if let Err(error) = std::fs::create_dir_all(&fallback) {
         eprintln!(
-            "Anarc cannot create download directory {}: {error}",
-            downloads.display()
+            "Anarc cannot create fallback download directory {}: {error}",
+            fallback.display()
         );
     }
+    fallback
+}
+
+fn unique_download_path(name: &str, reserved: &[DownloadRecord]) -> PathBuf {
+    let downloads = ensure_writable_downloads_dir();
     let filename = Path::new(name)
         .file_name()
         .filter(|name| !name.is_empty())

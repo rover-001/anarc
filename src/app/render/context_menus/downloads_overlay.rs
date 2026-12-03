@@ -70,7 +70,8 @@ impl Anarc {
     ) -> Option<gpui_kit::AnyElement> {
         let latest = downloads.last()?;
         let is_active = !latest.complete && !latest.canceled;
-        let show_toast = (is_active || latest.complete)
+        let is_canceled = latest.canceled;
+        let show_toast = (is_active || latest.complete || is_canceled)
             && self.dismissed_download_toast_id != Some(latest.id)
             && self.app_page != Some(AppPage::Downloads)
             && !self.downloads_bubble_open;
@@ -82,6 +83,13 @@ impl Anarc {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "download".to_owned());
+        let folder_name = latest
+            .path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Downloads".to_owned());
         let download_id = latest.id;
         let is_complete = latest.complete;
         let pct = if latest.total_bytes > 0 {
@@ -91,8 +99,10 @@ impl Anarc {
         } else {
             0.0
         };
-        let status_text = if is_complete {
-            "Download complete · Saved to ~/Downloads".to_string()
+        let status_text = if is_canceled {
+            "Download failed or was canceled".to_string()
+        } else if is_complete {
+            format!("Download complete · Saved to {folder_name}")
         } else if latest.total_bytes > 0 {
             format!(
                 "Downloading... {} / {}",
@@ -147,14 +157,22 @@ impl Anarc {
                                 .items_center()
                                 .gap_2()
                                 .child(Icon::new(IconName::Download).text_color(rgb(
-                                    if is_complete { 0x76d7b2 } else { theme.accent },
+                                    if is_canceled {
+                                        0xf38ba8
+                                    } else if is_complete {
+                                        0x76d7b2
+                                    } else {
+                                        theme.accent
+                                    },
                                 )))
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(theme.text))
-                                        .child(if is_complete {
+                                        .child(if is_canceled {
+                                            "Download Failed"
+                                        } else if is_complete {
                                             "Download Complete"
                                         } else {
                                             "Download Started"
@@ -198,10 +216,16 @@ impl Anarc {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(if is_complete { 0x76d7b2 } else { theme.muted }))
+                        .text_color(rgb(if is_canceled {
+                            0xf38ba8
+                        } else if is_complete {
+                            0x76d7b2
+                        } else {
+                            theme.muted
+                        }))
                         .child(status_text),
                 )
-                .when(!is_complete, |parent| {
+                .when(!is_complete && !is_canceled, |parent| {
                     parent.child(
                         div()
                             .w(px(bar_width))
