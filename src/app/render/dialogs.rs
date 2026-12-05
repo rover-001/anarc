@@ -55,9 +55,7 @@ impl Anarc {
                         } else {
                             gpui_kit::rgba(0x00000000)
                         })
-                        .hover(|s| {
-                            s.border_color(gpui_kit::rgba((modal_theme.text << 8) | 0x80))
-                        })
+                        .hover(|s| s.border_color(gpui_kit::rgba((modal_theme.text << 8) | 0x80)))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(modal) = &mut this.space_modal {

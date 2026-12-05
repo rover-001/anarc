@@ -220,7 +220,10 @@ fn parse_tab_new_args(rest: &str) -> TabAction {
             bg = true;
         } else if token == "--fg" || token == "bg=false" {
             bg = false;
-        } else if let Some(tid) = token.strip_prefix("task=").or_else(|| token.strip_prefix("--task=")) {
+        } else if let Some(tid) = token
+            .strip_prefix("task=")
+            .or_else(|| token.strip_prefix("--task="))
+        {
             let tid = unquote(tid).trim().to_string();
             if !tid.is_empty() {
                 task_id = Some(tid);
@@ -243,7 +246,10 @@ fn parse_tab_close_group_args(rest: &str) -> TabAction {
             keep_failed = Some(true);
         } else if token == "--force" || token == "--all" {
             keep_failed = Some(false);
-        } else if let Some(tid) = token.strip_prefix("task=").or_else(|| token.strip_prefix("--task=")) {
+        } else if let Some(tid) = token
+            .strip_prefix("task=")
+            .or_else(|| token.strip_prefix("--task="))
+        {
             let tid = unquote(tid).trim().to_string();
             if !tid.is_empty() {
                 task_id = Some(tid);

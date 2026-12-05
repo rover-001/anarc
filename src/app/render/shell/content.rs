@@ -462,6 +462,8 @@ pub(super) fn render(
                 .id("settings-tab-page")
                 .size_full()
                 .bg(rgb(theme.base))
+                .rounded(px(visual::active_card_radius()))
+                .overflow_hidden()
                 .child(ui::app_pages::render(
                     AppPage::Settings,
                     theme,

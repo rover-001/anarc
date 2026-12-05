@@ -45,6 +45,47 @@ pub const SETTINGS_TEXT: u32 = 0xe4e4e4;
 pub const SETTINGS_BANNER_BG: u32 = 0x123744;
 pub const SETTINGS_BANNER_TEXT: u32 = 0x20b8ee;
 
+#[derive(Clone, Copy)]
+pub struct SettingsPalette {
+    pub page: u32,
+    pub sidebar: u32,
+    pub card: u32,
+    pub selected: u32,
+    pub divider: u32,
+    pub muted: u32,
+    pub text: u32,
+    pub banner: u32,
+    pub banner_text: u32,
+}
+
+pub fn settings_palette(theme: SpaceTheme) -> SettingsPalette {
+    if is_light_theme(theme) {
+        SettingsPalette {
+            page: 0xf7f7f8,
+            sidebar: 0xf0f1f3,
+            card: 0xffffff,
+            selected: 0xe4e5e8,
+            divider: 0xe2e3e6,
+            muted: 0x737780,
+            text: 0x202124,
+            banner: 0xd9f2f8,
+            banner_text: 0x087da4,
+        }
+    } else {
+        SettingsPalette {
+            page: SETTINGS_PAGE_BG,
+            sidebar: SETTINGS_SIDEBAR_BG,
+            card: SETTINGS_CARD_BG,
+            selected: SETTINGS_SELECTED_BG,
+            divider: SETTINGS_DIVIDER,
+            muted: SETTINGS_MUTED,
+            text: SETTINGS_TEXT,
+            banner: SETTINGS_BANNER_BG,
+            banner_text: SETTINGS_BANNER_TEXT,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpaceTheme {
     pub base: u32,
@@ -202,11 +243,6 @@ pub fn tint_rgb(background: u32, accent: u32, opacity: f32) -> u32 {
     (channel(16) << 16) | (channel(8) << 8) | channel(0)
 }
 
-/// Lighten a theme surface so its low-alpha fill reads as a soft glow.
-pub fn light_surface_tint(color: u32) -> u32 {
-    tint_rgb(color, 0xffffff, 0.70)
-}
-
 /// Apply a subtle translucent theme surface over the space backdrop without washing out to silver.
 pub fn translucent_surface(color: u32, alpha: u8) -> gpui_kit::Rgba {
     gpui_kit::rgba((tint_rgb(color, 0xffffff, 0.14) << 8) | u32::from(alpha))
@@ -229,12 +265,6 @@ pub fn control_surface(theme: SpaceTheme) -> u32 {
 /// panel distinct from the chrome without the washed-out glass look.
 pub fn panel_surface(color: u32) -> u32 {
     tint_rgb(color, 0xffffff, 0.06)
-}
-
-/// Floating panel fill anchored to the space's dark base so menus match the
-/// active theme instead of washing out into a bright pastel.
-pub fn theme_panel_surface(theme: SpaceTheme) -> u32 {
-    panel_surface(tint_rgb(theme.base, theme.surface, 0.25))
 }
 
 /// Frosted, high-opacity dark-blurry fill for floating subpanels, context menus, and popovers.
@@ -284,7 +314,7 @@ mod tests {
             "panel fill must be lighter than the raw surface"
         );
         assert!(
-            panel < light_surface_tint(base),
+            panel < tint_rgb(base, 0xffffff, 0.70),
             "panel fill must stay below the glass tint"
         );
         assert_eq!(panel_surface(0xffffff), 0xffffff);

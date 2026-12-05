@@ -336,7 +336,11 @@ impl Anarc {
             crate::plugin::EventMode::Parallel,
             query.to_owned(),
         );
-        let list = if self.private_window { Vec::new() } else { compute_suggestions(query) };
+        let list = if self.private_window {
+            Vec::new()
+        } else {
+            compute_suggestions(query)
+        };
         self.show_suggestions = !list.is_empty();
         self.suggestions = list;
         if !query.trim().is_empty() {
@@ -385,7 +389,9 @@ impl Anarc {
         self.recent_searches.insert(0, query.to_string());
         self.recent_searches.truncate(10);
         #[cfg(not(test))]
-        if !self.private_window { history::save_recent_searches(&self.recent_searches); }
+        if !self.private_window {
+            history::save_recent_searches(&self.recent_searches);
+        }
     }
     pub(in crate::app) fn move_suggestion_selection(&mut self, down: bool) {
         self.selected_suggestion =

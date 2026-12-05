@@ -131,8 +131,8 @@ impl Anarc {
                 None
             };
             panel = panel.child(
-                web_menu_item("ctx-web-copy", theme, IconName::Copy, "Copy").on_click(
-                    cx.listener(move |this, _, _, cx| {
+                web_menu_item("ctx-web-copy", theme, IconName::Copy, "Copy").on_click(cx.listener(
+                    move |this, _, _, cx| {
                         if let Some(text) = this.engine.get_selected_text(&copy_id) {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                 text.clone(),
@@ -153,8 +153,8 @@ impl Anarc {
                         }
                         this.web_context_menu = None;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             );
         }
 

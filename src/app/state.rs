@@ -38,9 +38,19 @@ pub(crate) enum SettingsSection {
 
 impl SettingsSection {
     pub(crate) const ALL: [Self; 13] = [
-        Self::General, Self::Appearance, Self::Spaces, Self::Search,
-        Self::Shortcuts, Self::Downloads, Self::Performance, Self::Agents,
-        Self::Plugins, Self::Privacy, Self::Data, Self::Advanced, Self::About,
+        Self::General,
+        Self::Appearance,
+        Self::Spaces,
+        Self::Search,
+        Self::Shortcuts,
+        Self::Downloads,
+        Self::Performance,
+        Self::Agents,
+        Self::Plugins,
+        Self::Privacy,
+        Self::Data,
+        Self::Advanced,
+        Self::About,
     ];
 
     pub(crate) fn matches_search(self, query: &str) -> bool {

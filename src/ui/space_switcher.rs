@@ -247,7 +247,16 @@ pub fn incognito_button(theme: SpaceTheme, is_incognito: bool) -> impl IntoEleme
                 .text_color(rgb(theme.text))
         })
         .cursor_pointer()
-        .child(gpui_kit::svg().data(include_bytes!("../../assets/icons/incognito.svg")).size(px(18.0 * UI_SCALE)).text_color(rgb(theme.text)))
+        .child(
+            gpui_kit::svg()
+                .data(include_bytes!("../../assets/icons/incognito.svg"))
+                .size(px(18.0 * UI_SCALE))
+                .text_color(rgb(if is_incognito {
+                    theme.accent
+                } else {
+                    theme.muted
+                })),
+        )
 }
 
 pub fn plugins_button(theme: SpaceTheme) -> impl IntoElement {

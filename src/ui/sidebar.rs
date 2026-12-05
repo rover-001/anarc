@@ -42,5 +42,9 @@ pub fn new_tab_button(theme: SpaceTheme, private_window: bool) -> impl IntoEleme
                 .justify_center()
                 .child(Icon::new(IconName::Plus)),
         )
-        .child(div().flex_1().text_sm().child(if private_window { "New private tab" } else { "New tab" }))
+        .child(div().flex_1().text_sm().child(if private_window {
+            "New private tab"
+        } else {
+            "New tab"
+        }))
 }

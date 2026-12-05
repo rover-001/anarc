@@ -117,6 +117,8 @@ pub(super) fn render(
         .debug_selector(|| "new-tab-inner".into())
         .size_full()
         .bg(rgb(theme.base))
+        .rounded(px(visual::active_card_radius()))
+        .overflow_hidden()
         .flex()
         .flex_col()
         .items_center()

@@ -328,7 +328,8 @@ impl NewTabMode {
             if value.len() > 2048 {
                 return Err("New tab URL is too long".into());
             }
-            let url = url::Url::parse(value).map_err(|_| "Enter a valid website URL".to_string())?;
+            let url =
+                url::Url::parse(value).map_err(|_| "Enter a valid website URL".to_string())?;
             if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
                 return Err("New tab URL must use http or https".into());
             }
@@ -532,26 +533,30 @@ mod tests {
 
     #[test]
     fn new_tab_mode_preserves_legacy_default_and_rejects_unsafe_urls() {
-        let old = serde_json::from_str::<BrowserPreferences>(
-            r#"{"search_engine":"duck_duck_go"}"#,
-        )
-        .unwrap();
+        let old = serde_json::from_str::<BrowserPreferences>(r#"{"search_engine":"duck_duck_go"}"#)
+            .unwrap();
         assert_eq!(old.new_tab_mode, NewTabMode::Native);
         assert_eq!(old.new_tab_mode.regular_tab_destination().1, "about:blank");
 
         let custom = NewTabMode::CustomUrl(" https://example.com/start ".into())
             .validate()
             .unwrap();
-        assert_eq!(custom.regular_tab_destination().1, "https://example.com/start");
-        assert!(NewTabMode::CustomUrl("file:///home/user/secret".into())
-            .validate()
-            .is_err());
-        assert!(NewTabMode::CustomUrl("https://user:password@example.com".into())
-            .validate()
-            .is_err());
         assert_eq!(
-            serde_json::from_str::<NewTabMode>(&serde_json::to_string(&custom).unwrap())
-                .unwrap(),
+            custom.regular_tab_destination().1,
+            "https://example.com/start"
+        );
+        assert!(
+            NewTabMode::CustomUrl("file:///home/user/secret".into())
+                .validate()
+                .is_err()
+        );
+        assert!(
+            NewTabMode::CustomUrl("https://user:password@example.com".into())
+                .validate()
+                .is_err()
+        );
+        assert_eq!(
+            serde_json::from_str::<NewTabMode>(&serde_json::to_string(&custom).unwrap()).unwrap(),
             custom
         );
     }

@@ -1065,7 +1065,10 @@ fn handle_mcp_request(
                         .unwrap_or("");
                     let url = arguments.get("url").and_then(|v| v.as_str()).unwrap_or("");
                     let bg = arguments.get("bg").and_then(|v| v.as_bool());
-                    let task_id = arguments.get("task_id").and_then(|v| v.as_str()).unwrap_or("");
+                    let task_id = arguments
+                        .get("task_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
                     let keep_failed = arguments.get("keep_failed").and_then(|v| v.as_bool());
                     let ops = match action {
                         "new" => {
@@ -1089,7 +1092,9 @@ fn handle_mcp_request(
                                 parts.push(format!("task={task_id}"));
                             }
                             if let Some(keep) = keep_failed {
-                                parts.push(if keep { "--keep-failed" } else { "--force" }.to_string());
+                                parts.push(
+                                    if keep { "--keep-failed" } else { "--force" }.to_string(),
+                                );
                             }
                             parts.join(" ")
                         }
@@ -2013,7 +2018,10 @@ fn main() {
                     keep_failed = Some(true);
                 } else if arg == "--force" || arg == "--all" {
                     keep_failed = Some(false);
-                } else if let Some(tid) = arg.strip_prefix("task=").or_else(|| arg.strip_prefix("--task=")) {
+                } else if let Some(tid) = arg
+                    .strip_prefix("task=")
+                    .or_else(|| arg.strip_prefix("--task="))
+                {
                     task_id = Some(tid.to_string());
                 } else if task_id.is_none() {
                     task_id = Some(arg.clone());

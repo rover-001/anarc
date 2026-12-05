@@ -391,7 +391,13 @@ impl Engine {
                 self.events.clone(),
                 self.ui_update_wake.clone(),
             );
-            host.download_image(Some(&CefString::from(image_url)), 0, 0, 0, Some(&mut callback));
+            host.download_image(
+                Some(&CefString::from(image_url)),
+                0,
+                0,
+                0,
+                Some(&mut callback),
+            );
         } else {
             let mut task = callbacks::CopyImageTask::new(
                 browser,

@@ -24,15 +24,25 @@ pub enum TabAction {
         task_id: Option<String>,
     },
     Select(String),
-    Close { target: Option<String> },
+    Close {
+        target: Option<String>,
+    },
     CloseGroup {
         task_id: Option<String>,
         keep_failed: Option<bool>,
     },
-    Pin { target: Option<String> },
-    Unpin { target: Option<String> },
-    Favorite { target: Option<String> },
-    Unfavorite { target: Option<String> },
+    Pin {
+        target: Option<String>,
+    },
+    Unpin {
+        target: Option<String>,
+    },
+    Favorite {
+        target: Option<String>,
+    },
+    Unfavorite {
+        target: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

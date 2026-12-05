@@ -68,11 +68,13 @@ impl Anarc {
                 .size_full()
                 .font_family("Inter")
                 .bg(rgb(theme.base))
-                .when(!self.private_window, |root| root.child(visual::space_backdrop(
-                    self.space_modal
-                        .as_ref()
-                        .map_or(active_space, |modal| &modal.theme_draft),
-                )))
+                .when(!self.private_window, |root| {
+                    root.child(visual::space_backdrop(
+                        self.space_modal
+                            .as_ref()
+                            .map_or(active_space, |modal| &modal.theme_draft),
+                    ))
+                })
                 .text_color(rgb(theme.text)),
             cx,
             topbar_height,

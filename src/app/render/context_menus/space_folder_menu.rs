@@ -253,16 +253,11 @@ impl Anarc {
                     .child(space_name),
             )
             .child(
-                context_menu_item(
-                    "ctx-edit-space",
-                    theme,
-                    IconName::Pencil,
-                    "Edit Profile…",
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_edit_space_modal(&target_id_edit, window, cx);
-                    cx.notify();
-                })),
+                context_menu_item("ctx-edit-space", theme, IconName::Pencil, "Edit Profile…")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_edit_space_modal(&target_id_edit, window, cx);
+                        cx.notify();
+                    })),
             );
 
         if can_delete {

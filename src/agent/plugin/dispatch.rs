@@ -243,7 +243,9 @@ pub(crate) fn handle_agent_request(
             } else {
                 vec![format!(
                     "Active: {} (Workspace: {} ({}) [ACTIVE] · use \"tab new\" to open a tab here)",
-                    app.active_tab_id(), active_space.name, active_space_id
+                    app.active_tab_id(),
+                    active_space.name,
+                    active_space_id
                 )]
             };
             for tab in active_space
@@ -296,11 +298,14 @@ pub(crate) fn handle_agent_request(
             if let Some(agent) = app.agent_space()
                 && !agent.tabs.is_empty()
             {
-                let visible_count = agent.tabs.iter().filter(|tab| agent_tab_visible(tab)).count();
+                let visible_count = agent
+                    .tabs
+                    .iter()
+                    .filter(|tab| agent_tab_visible(tab))
+                    .count();
                 lines.push(format!(
                     "Agent space ({}, {} background tabs):",
-                    agent.id,
-                    visible_count
+                    agent.id, visible_count
                 ));
                 for tab in agent.tabs.iter().filter(|tab| agent_tab_visible(tab)) {
                     let mut flags = vec!["agent".to_string()];

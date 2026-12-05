@@ -25,14 +25,13 @@ impl Anarc {
         let active_id = space.tabs[next].id.clone();
         let changed = space.active.as_deref() != Some(active_id.as_str());
         let _ = space;
-        if changed {
-            if let Some(space) = self
+        if changed
+            && let Some(space) = self
                 .spaces
                 .iter_mut()
                 .find(|space| space.id == self.active_space)
-            {
-                space.active = Some(active_id.clone());
-            }
+        {
+            space.active = Some(active_id.clone());
         }
         self.close_app_page();
         self.plugins_menu_open = false;
@@ -55,14 +54,13 @@ impl Anarc {
         if let Some(tab) = index.and_then(|index| space.tabs.get(index)) {
             let active_id = tab.id.clone();
             let changed = space.active.as_deref() != Some(active_id.as_str());
-            if changed {
-                if let Some(space) = self
+            if changed
+                && let Some(space) = self
                     .spaces
                     .iter_mut()
                     .find(|space| space.id == self.active_space)
-                {
-                    space.active = Some(active_id.clone());
-                }
+            {
+                space.active = Some(active_id.clone());
             }
             self.close_app_page();
             self.plugins_menu_open = false;

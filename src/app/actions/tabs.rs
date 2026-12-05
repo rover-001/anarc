@@ -471,18 +471,6 @@ impl Anarc {
         self.add_tab_with_privacy(incognito);
     }
 
-    pub(crate) fn set_new_tab_mode(
-        &mut self,
-        mode: crate::settings::NewTabMode,
-    ) -> Result<(), String> {
-        self.preferences.new_tab_mode = mode.validate()?;
-        self.plugins
-            .service(crate::plugin::SETTINGS)
-            .expect("core settings service is mounted")
-            .save_preferences(&self.preferences);
-        Ok(())
-    }
-
     pub(crate) fn open_settings_tab(&mut self, section: SettingsSection) {
         self.settings_section = section;
         if self.app_page.is_some() {
@@ -932,7 +920,9 @@ impl Anarc {
         let private_window = self.private_window;
         let space = self.active_space_mut();
         let blank_id = next_tab_id(space);
-        space.tabs.push(private_blank_tab(&blank_id, private_window));
+        space
+            .tabs
+            .push(private_blank_tab(&blank_id, private_window));
         let (third, fourth) = if pane_index == 0 {
             (tab_id.to_owned(), blank_id)
         } else {
@@ -1116,7 +1106,15 @@ pub(in crate::app) fn title_for_url(url: &str) -> String {
 }
 
 fn private_blank_tab(id: &str, private_window: bool) -> Tab {
-    let mut tab = Tab::new(id, if private_window { "Private tab" } else { "New tab" }, "about:blank");
+    let mut tab = Tab::new(
+        id,
+        if private_window {
+            "Private tab"
+        } else {
+            "New tab"
+        },
+        "about:blank",
+    );
     tab.incognito = private_window;
     tab
 }

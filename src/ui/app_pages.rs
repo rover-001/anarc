@@ -60,21 +60,26 @@ pub fn render(
     }
 
     let (title, icon) = ("Downloads", IconName::Download);
-    let content = downloads_content(downloads, theme);
+    let content = downloads_content(downloads, theme, cx);
+    let palette = visual::settings_palette(theme);
 
     div()
         .id("app-page")
         .size_full()
         .flex()
         .flex_col()
-        .text_color(rgb(theme.text))
+        .font_family("Inter")
+        .bg(rgb(palette.page))
+        .text_color(rgb(palette.text))
+        .rounded(px(visual::active_card_radius()))
+        .overflow_hidden()
         .child(
             div()
                 .w_full()
                 .h(px(56.0 * UI_SCALE))
                 .px_5()
                 .border_b_1()
-                .border_color(rgb(theme.border))
+                .border_color(rgb(palette.divider))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -158,31 +163,61 @@ fn settings_content(
     settings_content_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
+    let palette = visual::settings_palette(theme);
     let query = settings_search.read(cx).value().trim().to_ascii_lowercase();
-    let nav_groups: &[(&str, &[(SettingsSection, &str, IconName)])] = &[
-        ("Personal", &[
-            (SettingsSection::General, "General", IconName::Settings),
-            (SettingsSection::Appearance, "Appearance", IconName::Palette),
-        ]),
-        ("Browser", &[
-            (SettingsSection::Spaces, "Spaces & Tabs", IconName::Folder),
-            (SettingsSection::Search, "Search & Commands", IconName::Search),
-            (SettingsSection::Shortcuts, "Shortcuts", IconName::Zap),
-            (SettingsSection::Downloads, "Downloads", IconName::Download),
-            (SettingsSection::Performance, "Performance", IconName::Settings),
-        ]),
-        ("Intelligence", &[
-            (SettingsSection::Agents, "AI & Agents", IconName::Sparkles),
-            (SettingsSection::Plugins, "Plugins & MCPs", IconName::Puzzle),
-        ]),
-        ("Security & Data", &[
-            (SettingsSection::Privacy, "Privacy & Security", IconName::Shield),
-            (SettingsSection::Data, "Data Management", IconName::Folder),
-        ]),
-        ("System", &[
-            (SettingsSection::Advanced, "Advanced", IconName::Settings),
-            (SettingsSection::About, "About Anarc", IconName::Info),
-        ]),
+    type SettingsNavItem = (SettingsSection, &'static str, IconName);
+    type SettingsNavGroup = (&'static str, &'static [SettingsNavItem]);
+    let nav_groups: &[SettingsNavGroup] = &[
+        (
+            "Personal",
+            &[
+                (SettingsSection::General, "General", IconName::Settings),
+                (SettingsSection::Appearance, "Appearance", IconName::Palette),
+            ],
+        ),
+        (
+            "Browser",
+            &[
+                (SettingsSection::Spaces, "Spaces & Tabs", IconName::Folder),
+                (
+                    SettingsSection::Search,
+                    "Search & Commands",
+                    IconName::Search,
+                ),
+                (SettingsSection::Shortcuts, "Shortcuts", IconName::Zap),
+                (SettingsSection::Downloads, "Downloads", IconName::Download),
+                (
+                    SettingsSection::Performance,
+                    "Performance",
+                    IconName::Settings,
+                ),
+            ],
+        ),
+        (
+            "Intelligence",
+            &[
+                (SettingsSection::Agents, "AI & Agents", IconName::Sparkles),
+                (SettingsSection::Plugins, "Plugins & MCPs", IconName::Puzzle),
+            ],
+        ),
+        (
+            "Security & Data",
+            &[
+                (
+                    SettingsSection::Privacy,
+                    "Privacy & Security",
+                    IconName::Shield,
+                ),
+                (SettingsSection::Data, "Data Management", IconName::Folder),
+            ],
+        ),
+        (
+            "System",
+            &[
+                (SettingsSection::Advanced, "Advanced", IconName::Settings),
+                (SettingsSection::About, "About Anarc", IconName::Info),
+            ],
+        ),
     ];
     let mut nav_list = div().flex().flex_col().gap_0p5();
     if !query.is_empty()
@@ -213,7 +248,7 @@ fn settings_content(
                 .pb_1()
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(visual::SETTINGS_MUTED))
+                .text_color(rgb(palette.muted))
                 .child(*group),
         );
         for (section, label, icon) in *items {
@@ -238,7 +273,7 @@ fn settings_content(
         .w(rems(visual::SETTINGS_NAV_WIDTH_REM))
         .h_full()
         .flex_shrink_0()
-        .bg(rgb(visual::SETTINGS_SIDEBAR_BG))
+        .bg(rgb(palette.sidebar))
         .rounded_tl(px(16.0))
         .overflow_hidden()
         .flex()
@@ -285,17 +320,17 @@ fn settings_content(
                 .child(action_button("Reset", theme, cx.listener(|this, _, _, cx| { this.change_zoom(0.0); cx.notify(); })));
             div().flex().flex_col().gap_6()
                 .child(div().w_full().h(rems(4.0)).px_4().rounded_xl()
-                    .bg(rgb(visual::SETTINGS_BANNER_BG)).flex().items_center()
+                    .bg(rgb(palette.banner)).flex().items_center()
                     .text_sm().font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(visual::SETTINGS_BANNER_TEXT))
+                    .text_color(rgb(palette.banner_text))
                     .child("Anarc keeps your browsing on this device"))
                 .child(div().w_full().h(rems(4.5)).px_3().rounded_xl()
-                    .bg(rgb(visual::SETTINGS_CARD_BG)).flex().items_center().gap_3()
-                    .child(div().size(rems(3.0)).rounded_lg().bg(rgb(visual::SETTINGS_SELECTED_BG))
+                    .bg(rgb(palette.card)).flex().items_center().gap_3()
+                    .child(div().size(rems(3.0)).rounded_lg().bg(rgb(palette.selected))
                         .flex().items_center().justify_center().child(Icon::new(IconName::Settings)))
                     .child(div().flex().flex_col().gap_0p5()
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Local browser profile"))
-                        .child(div().text_xs().text_color(rgb(visual::SETTINGS_MUTED))
+                        .child(div().text_xs().text_color(rgb(palette.muted))
                             .child("Your spaces and preferences are stored locally."))))
                 .child(settings_group("Preferences", vec![
                     setting_row("Default search engine", "Used for searches from the address bar.", search_choices, theme),
@@ -645,16 +680,18 @@ fn settings_content(
         .size_full()
         .flex()
         .font_family("Inter")
-        .bg(rgb(visual::SETTINGS_PAGE_BG))
-        .text_color(rgb(visual::SETTINGS_TEXT))
+        .bg(rgb(palette.page))
+        .text_color(rgb(palette.text))
+        .rounded(px(visual::active_card_radius()))
+        .overflow_hidden()
         .child(sidebar)
         .child(
             div()
                 .id(format!("settings-tab-content-{selected_section:?}"))
                 .debug_selector(|| "settings-detail".into())
-                .bg(rgb(visual::SETTINGS_PAGE_BG))
+                .bg(rgb(palette.page))
                 .border_1()
-                .border_color(rgb(visual::SETTINGS_DIVIDER))
+                .border_color(rgb(palette.divider))
                 .rounded_2xl()
                 .flex_1()
                 .min_w_0()
@@ -684,7 +721,7 @@ fn settings_content(
                                         .px_4()
                                         .text_2xl()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(visual::SETTINGS_TEXT))
+                                        .text_color(rgb(palette.text))
                                         .child(section_title),
                                 )
                                 .child(
@@ -1166,9 +1203,10 @@ fn settings_tab(
     icon: IconName,
     section: SettingsSection,
     selected_section: SettingsSection,
-    _theme: SpaceTheme,
+    theme: SpaceTheme,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
+    let palette = visual::settings_palette(theme);
     let selected = section == selected_section;
     let selector = if section == SettingsSection::Plugins {
         "Plugins"
@@ -1180,7 +1218,7 @@ fn settings_tab(
         .debug_selector(move || format!("settings-tab-{selector}"))
         .w_full()
         .rounded_lg()
-        .when(selected, |row| row.bg(rgb(visual::SETTINGS_SELECTED_BG)))
+        .when(selected, |row| row.bg(rgb(palette.selected)))
         .child(
             Button::new(gpui_kit::SharedString::from(format!(
                 "settings-nav-{}",
@@ -1200,9 +1238,9 @@ fn settings_tab(
                     .gap_2()
                     .text_base()
                     .text_color(rgb(if selected {
-                        visual::SETTINGS_TEXT
+                        palette.text
                     } else {
-                        visual::SETTINGS_MUTED
+                        palette.muted
                     }))
                     .when(selected, |label| label.font_weight(FontWeight::SEMIBOLD))
                     .child(Icon::new(icon).size_4().flex_shrink_0())
@@ -1216,8 +1254,9 @@ fn setting_row(
     name: &'static str,
     description: &str,
     control: impl IntoElement,
-    _theme: SpaceTheme,
+    theme: SpaceTheme,
 ) -> gpui_kit::AnyElement {
+    let palette = visual::settings_palette(theme);
     div()
         .w_full()
         .min_h(rems(4.25))
@@ -1238,13 +1277,13 @@ fn setting_row(
                     div()
                         .text_base()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(visual::SETTINGS_TEXT))
+                        .text_color(rgb(palette.text))
                         .child(name),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(visual::SETTINGS_MUTED))
+                        .text_color(rgb(palette.muted))
                         .child(description.to_owned()),
                 ),
         )
@@ -1255,19 +1294,20 @@ fn setting_row(
 fn settings_group(
     title: &'static str,
     rows: Vec<gpui_kit::AnyElement>,
-    _theme: SpaceTheme,
+    theme: SpaceTheme,
 ) -> impl IntoElement {
+    let palette = visual::settings_palette(theme);
     let mut card = div()
         .w_full()
         .rounded_xl()
-        .bg(rgb(visual::SETTINGS_CARD_BG))
+        .bg(rgb(palette.card))
         .overflow_hidden()
         .flex()
         .flex_col();
 
     for (idx, row) in rows.into_iter().enumerate() {
         if idx > 0 {
-            card = card.child(div().w_full().h(px(1.0)).bg(rgb(visual::SETTINGS_DIVIDER)));
+            card = card.child(div().w_full().h(px(1.0)).bg(rgb(palette.divider)));
         }
         card = card.child(row);
     }
@@ -1282,7 +1322,7 @@ fn settings_group(
                 .px_4()
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(visual::SETTINGS_MUTED))
+                .text_color(rgb(palette.muted))
                 .child(title),
         )
         .child(card)
@@ -1308,47 +1348,66 @@ fn section(
     rows: Vec<(&'static str, &'static str)>,
     theme: SpaceTheme,
 ) -> impl IntoElement {
-    let mut body = div().flex().flex_col();
-    for (name, description) in rows {
-        body = body.child(
+    let palette = visual::settings_palette(theme);
+    let mut card = div()
+        .w_full()
+        .rounded_xl()
+        .bg(rgb(palette.card))
+        .overflow_hidden()
+        .flex()
+        .flex_col();
+    for (idx, (name, description)) in rows.into_iter().enumerate() {
+        if idx > 0 {
+            card = card.child(div().w_full().h(px(1.0)).bg(rgb(palette.divider)));
+        }
+        card = card.child(
             div()
                 .w_full()
-                .py_3()
-                .border_t_1()
-                .border_color(rgb(theme.border))
+                .min_h(rems(4.25))
+                .px_4()
+                .py_2()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap_4()
-                .child(div().text_sm().text_color(rgb(theme.text)).child(name))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(theme.muted))
+                        .text_base()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(palette.text))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(palette.muted))
                         .child(description),
                 ),
         );
     }
     div()
         .w_full()
-        .p_4()
-        .rounded_xl()
-        .bg(rgb(visual::card_surface(theme)))
-        .border_1()
-        .border_color(visual::glass_panel_border(theme))
         .flex()
         .flex_col()
+        .gap_2()
         .child(
             div()
-                .pb_2()
-                .text_sm()
+                .px_4()
+                .text_base()
                 .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(palette.muted))
                 .child(title),
         )
-        .child(body)
+        .child(card)
 }
 
-fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_kit::AnyElement {
+fn downloads_content(
+    downloads: Vec<DownloadRecord>,
+    theme: SpaceTheme,
+    cx: &mut Context<Anarc>,
+) -> gpui_kit::AnyElement {
+    let palette = visual::settings_palette(theme);
+    let light_theme = visual::is_light_theme(theme);
     let body = if downloads.is_empty() {
         div()
             .w_full()
@@ -1358,78 +1417,76 @@ fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_
             .items_center()
             .justify_center()
             .gap_2()
-            .text_color(rgb(theme.muted))
+            .text_color(rgb(palette.muted))
             .child(Icon::new(IconName::Download).size(px(28.0 * UI_SCALE)))
             .child(div().text_sm().child("No downloads yet"))
             .into_any_element()
     } else {
-        let mut list = div().w_full().flex().flex_col().gap_2p5();
+        let mut list = div().w_full().flex().flex_col().gap_1p5();
         for download in downloads.into_iter().rev() {
             let filename = download
                 .path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| download.path.display().to_string());
-            let is_active = !download.complete && !download.canceled;
             let status_color = if download.canceled {
-                0xff8b8b8b
+                palette.muted
             } else if download.complete {
-                0x76d7b2
+                if light_theme {
+                    0x1769c2
+                } else {
+                    0x80bfff
+                }
             } else {
                 theme.accent
             };
-            let status_label = if download.canceled {
-                "Canceled".to_owned()
+            let details = if download.canceled {
+                format!("Canceled · {}", format_bytes(download.received_bytes))
             } else if download.complete {
-                "Complete".to_owned()
+                format!("Downloaded · {}", format_bytes(download.received_bytes))
             } else if download.total_bytes > 0 {
                 format!(
-                    "{}%",
-                    (download.received_bytes * 100 / download.total_bytes).clamp(0, 100)
-                )
-            } else {
-                "Downloading".to_owned()
-            };
-            let size_label = if download.total_bytes > 0 && is_active {
-                format!(
-                    "{} / {}",
+                    "Downloading · {}% · {} of {}",
+                    (download.received_bytes * 100 / download.total_bytes).clamp(0, 100),
                     format_bytes(download.received_bytes),
-                    format_bytes(download.total_bytes)
+                    format_bytes(download.total_bytes),
                 )
             } else {
-                format_bytes(download.received_bytes)
+                format!("Downloading · {}", format_bytes(download.received_bytes))
             };
-            let pct = if download.total_bytes > 0 {
-                (download.received_bytes as f32 / download.total_bytes as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+            let path_to_open = download.path.clone();
+            let path_to_reveal = download.path.clone();
+            let download_id = download.id;
+            let is_complete = download.complete;
 
             list = list.child(
                 div()
                     .id(format!("download-{}", download.id))
                     .w_full()
-                    .p_3p5()
-                    .rounded_xl()
-                    .bg(rgb(visual::card_surface(theme)))
-                    .border_1()
-                    .border_color(visual::glass_panel_border(theme))
-                    .hover(move |s| s.bg(rgb(visual::control_surface(theme))))
+                    .min_h(rems(3.75))
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(rgb(palette.card))
+                    .hover(move |s| {
+                        s.bg(rgb(if light_theme {
+                            palette.selected
+                        } else {
+                            visual::control_surface(theme)
+                        }))
+                    })
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap_2p5()
                     .child(
                         div()
-                            .size(px(36.0 * UI_SCALE))
+                            .size(px(22.0 * UI_SCALE))
                             .flex_shrink_0()
-                            .rounded_lg()
-                            .bg(gpui_kit::rgba((status_color << 8) | 0x20))
-                            .border_1()
-                            .border_color(gpui_kit::rgba((status_color << 8) | 0x40))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(Icon::new(IconName::Download).text_color(rgb(status_color))),
+                            .text_color(rgb(status_color))
+                            .child(Icon::new(IconName::Download).size(px(16.0 * UI_SCALE))),
                     )
                     .child(
                         div()
@@ -1437,73 +1494,62 @@ fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap_1()
+                            .gap_0p5()
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
+                                    .id(format!("download-file-{download_id}"))
                                     .min_w_0()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme.text))
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(filename),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(gpui_kit::rgba((status_color << 8) | 0x22))
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(status_color))
-                                            .child(status_label),
-                                    ),
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(palette.text))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .when(is_complete, |name| name.cursor_pointer())
+                                    .child(filename)
+                                    .on_click(cx.listener(move |_, _, window, cx| {
+                                        if is_complete
+                                            && let Err(error) = open_local_file(&path_to_open)
+                                        {
+                                            window.push_notification(error, cx);
+                                        }
+                                    })),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(theme.muted))
+                                    .text_color(rgb(status_color))
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .child(download.url),
-                            )
-                            .when(is_active, |parent| {
-                                parent.child(
-                                    div()
-                                        .w_full()
-                                        .h(px(4.0 * UI_SCALE))
-                                        .mt_0p5()
-                                        .rounded_full()
-                                        .bg(visual::glass_divider(theme))
-                                        .overflow_hidden()
-                                        .child(
-                                            div()
-                                                .h_full()
-                                                .rounded_full()
-                                                .bg(rgb(theme.accent))
-                                                .w(gpui_kit::relative(pct)),
-                                        ),
-                                )
-                            }),
+                                    .child(details),
+                            ),
                     )
                     .child(
                         div()
+                            .id(format!("download-folder-{download_id}"))
+                            .size(px(28.0 * UI_SCALE))
                             .flex_shrink_0()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme.muted))
-                            .child(size_label),
+                            .rounded_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(palette.muted))
+                            .cursor_pointer()
+                            .hover(move |style| {
+                                style
+                                    .bg(rgb(palette.divider))
+                                    .text_color(rgb(palette.text))
+                            })
+                            .child(Icon::new(IconName::FolderOpen).size(px(16.0 * UI_SCALE)))
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(folder) = path_to_reveal.parent()
+                                    && let Err(error) = open_local_directory(folder)
+                                {
+                                    window.push_notification(error, cx);
+                                }
+                            })),
                     ),
             );
         }
@@ -1511,6 +1557,21 @@ fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_
     };
 
     div().w_full().h_full().p_5().child(body).into_any_element()
+}
+
+fn open_local_file(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let result = std::process::Command::new("xdg-open").arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(path)
+        .spawn();
+    result.map(|_| ()).map_err(|error| {
+        format!("Failed to open downloaded file {}: {error}", path.display())
+    })
 }
 
 pub(crate) fn format_bytes(bytes: i64) -> String {

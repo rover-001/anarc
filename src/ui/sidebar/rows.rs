@@ -328,11 +328,24 @@ pub(crate) fn kept_tab_box(
         is_split_group: false,
     };
     let app_view = cx.weak_entity();
-    // Zen-style tiles: soft translucent fill, generous rounding, and an
-    // accent-tinted active state that reads against every space theme.
-    let tile = visual::tint_rgb(theme.base, theme.surface, 0.40);
-    let tile_hover = visual::tint_rgb(theme.base, theme.surface_hover, 0.58);
-    let tile_active = visual::tint_rgb(theme.base, theme.accent, 0.28);
+    // Light chrome needs opaque pinned tiles to separate them from the sidebar.
+    // Keep the existing translucent treatment unchanged in dark themes.
+    let light_theme = visual::is_light_theme(theme);
+    let tile = if light_theme {
+        0xe8eaee
+    } else {
+        visual::tint_rgb(theme.base, theme.surface, 0.40)
+    };
+    let tile_hover = if light_theme {
+        0xdfe2e7
+    } else {
+        visual::tint_rgb(theme.base, theme.surface_hover, 0.58)
+    };
+    let tile_active = if light_theme {
+        visual::tint_rgb(0xdce0e6, theme.accent, 0.18)
+    } else {
+        visual::tint_rgb(theme.base, theme.accent, 0.28)
+    };
     let drop_hint = visual::tint_rgb(theme.base, theme.accent, 0.55);
     let debug_id = format!("kept-tab-box-{tab_id}");
     div()
@@ -350,12 +363,23 @@ pub(crate) fn kept_tab_box(
         .items_center()
         .when(expand, |el| el.px(px(visual::SIDEBAR_ROW_PADDING_X)))
         .when(!expand, |el| el.justify_center().px(px(2.0 * UI_SCALE)))
-        .bg(if selected {
+        .bg(if light_theme {
+            rgb(if selected { tile_active } else { tile })
+        } else if selected {
             visual::translucent_surface(tile_active, 0x40)
         } else {
             visual::translucent_surface(tile, 0x30)
         })
-        .hover(|el| el.bg(visual::translucent_surface(tile_hover, 0x50)))
+        .when(light_theme, |el| {
+            el.border_1().border_color(rgb(0xd4d7dd))
+        })
+        .hover(move |el| {
+            el.bg(if light_theme {
+                rgb(tile_hover)
+            } else {
+                visual::translucent_surface(tile_hover, 0x50)
+            })
+        })
         .child(if settings_tab {
             settings_tab_icon()
         } else {

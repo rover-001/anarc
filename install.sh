@@ -98,9 +98,9 @@ if [ -z "$BUNDLE_CEF" ]; then
     if [ -n "${CEF_PATH:-}" ] && [ -d "$CEF_PATH" ]; then
         BUNDLE_CEF="$CEF_PATH"
     else
-        BUNDLE_CEF="$(find target/release/build target/debug/build -maxdepth 3 -type d -name "cef_${CEF_ARCH}" 2>/dev/null | head -1)"
+        BUNDLE_CEF="$(find target/release/build target/debug/build -maxdepth 5 -type d -name "cef_${CEF_ARCH}" 2>/dev/null | head -1)"
         if [ -z "$BUNDLE_CEF" ] && [ -n "${CARGO_TARGET:-}" ]; then
-            BUNDLE_CEF="$(find "$CARGO_TARGET/release/build" "$CARGO_TARGET/debug/build" -maxdepth 3 -type d -name "cef_${CEF_ARCH}" 2>/dev/null | head -1)"
+            BUNDLE_CEF="$(find "$CARGO_TARGET/release/build" "$CARGO_TARGET/debug/build" -maxdepth 5 -type d -name "cef_${CEF_ARCH}" 2>/dev/null | head -1)"
         fi
     fi
     [ -n "$BUNDLE_CEF" ] && [ -d "$BUNDLE_CEF" ] || {

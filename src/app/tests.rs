@@ -63,7 +63,7 @@ fn existing_agent_choice_is_migrated_without_changing_new_installs_or_explicit_c
         &mut new_config,
         false
     ));
-    assert!(new_config.plugins.get("anarc.agent").is_none());
+    assert!(!new_config.plugins.contains_key("anarc.agent"));
 
     let mut old_config = crate::plugin::PluginConfig::default();
     assert!(super::actions::migrate_existing_agent_default(
@@ -364,15 +364,20 @@ fn new_tab_preference_opens_custom_and_blank_pages_without_changing_private_tabs
     });
 
     view.update(cx, |app, _| {
-        app.preferences.new_tab_mode = crate::settings::NewTabMode::CustomUrl(
-            "https://example.com/start".into(),
-        );
+        app.preferences.new_tab_mode =
+            crate::settings::NewTabMode::CustomUrl("https://example.com/start".into());
         app.add_tab();
-        assert_eq!(app.active_space().tabs.last().unwrap().url, "https://example.com/start");
+        assert_eq!(
+            app.active_space().tabs.last().unwrap().url,
+            "https://example.com/start"
+        );
 
         app.preferences.new_tab_mode = crate::settings::NewTabMode::Blank;
         app.add_tab();
-        assert_eq!(app.active_space().tabs.last().unwrap().url, "about:blank#anarc-blank");
+        assert_eq!(
+            app.active_space().tabs.last().unwrap().url,
+            "about:blank#anarc-blank"
+        );
 
         app.toggle_incognito();
         assert!(!app.active_space().tabs.last().unwrap().incognito);
@@ -2845,7 +2850,7 @@ fn new_tab_inner_section_renders_and_submits_search_and_ask(cx: &mut gpui::TestA
         })
         .expect("open test window")
     });
-    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
 

@@ -117,7 +117,11 @@ impl Anarc {
     }
 
     fn new_with_privacy(window: &mut Window, cx: &mut Context<Self>, private_window: bool) -> Self {
-        let prior_state = if private_window { None } else { persist::load_state() };
+        let prior_state = if private_window {
+            None
+        } else {
+            persist::load_state()
+        };
         let existing_install = prior_state.is_some();
         let (mut spaces, active_space, sidebar_width, sidebar_collapsed) =
             if let Some(mut saved) = prior_state {
@@ -220,15 +224,18 @@ impl Anarc {
         // not unexpectedly revoke access for an existing profile.
         if plugin_config_valid
             && migrate_existing_agent_default(&mut plugin_config, existing_install)
+            && let Err(error) = plugin_config.save()
         {
-            if let Err(error) = plugin_config.save() {
-                eprintln!("Could not preserve existing agent setting: {error}");
-            }
+            eprintln!("Could not preserve existing agent setting: {error}");
         }
         // Private windows never expose their tabs to the local agent listener.
         // This override is in memory only; the normal profile setting is untouched.
         if private_window {
-            plugin_config.plugins.entry("anarc.agent".into()).or_default().enabled = Some(false);
+            plugin_config
+                .plugins
+                .entry("anarc.agent".into())
+                .or_default()
+                .enabled = Some(false);
         }
         let safe_mode = std::env::args().any(|argument| argument == "--safe-mode");
         let panel_registry = crate::plugin::new_panel_registry();
@@ -445,7 +452,11 @@ impl Anarc {
             suggestion_closing: None,
             suggestion_animation_serial: 0,
             selected_suggestion: None,
-            recent_searches: if private_window { Vec::new() } else { history::load_recent_searches() },
+            recent_searches: if private_window {
+                Vec::new()
+            } else {
+                history::load_recent_searches()
+            },
             zoom_levels: plugins
                 .service(crate::plugin::SETTINGS)
                 .expect("core settings service is mounted")
@@ -854,7 +865,9 @@ impl Anarc {
     pub(crate) fn save_state(&self) {
         #[cfg(not(test))]
         {
-            if self.private_window { return; }
+            if self.private_window {
+                return;
+            }
             let mut spaces_to_save = self.spaces.clone();
             if let Some(loaded) = persist::load_state() {
                 for s in &mut spaces_to_save {

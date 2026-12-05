@@ -126,11 +126,22 @@ mod tests {
         manager.register(super::descriptor(), crate::plugin::RuntimeStatus::Pending);
 
         let default_config = crate::plugin::PluginConfig::default();
-        assert!(!manager.rows(&default_config)[0].enabled);
+        assert!(
+            !manager
+                .rows(&default_config)
+                .first()
+                .is_some_and(|row| row.enabled)
+        );
 
-        let enabled_config: crate::plugin::PluginConfig =
-            toml::from_str("[plugins.\"anarc.agent\"]\nenabled = true\n").unwrap();
-        assert!(manager.rows(&enabled_config)[0].enabled);
+        let enabled_config = toml::from_str("[plugins.\"anarc.agent\"]\nenabled = true\n");
+        assert!(enabled_config.is_ok());
+        let enabled_config: crate::plugin::PluginConfig = enabled_config.unwrap_or_default();
+        assert!(
+            manager
+                .rows(&enabled_config)
+                .first()
+                .is_some_and(|row| row.enabled)
+        );
     }
 
     #[test]

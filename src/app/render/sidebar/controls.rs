@@ -31,7 +31,9 @@ pub(in crate::app::render) fn sidebar_toggle_button(
         })
         .child(
             gpui_kit::svg()
-                .data(include_bytes!("../../../../assets/icons/sidebar-collapse.svg"))
+                .data(include_bytes!(
+                    "../../../../assets/icons/sidebar-collapse.svg"
+                ))
                 .size(px(16.0 * UI_SCALE))
                 .text_color(rgb(theme.text)),
         )
@@ -81,7 +83,11 @@ pub(in crate::app::render) fn sidebar_logo_toggle_button(
                 } else {
                     visual::anarc_logo().map_or_else(
                         || Icon::new(IconName::Sparkles).into_any_element(),
-                        |logo| gpui_kit::img(logo).size(px(24.0 * UI_SCALE)).into_any_element(),
+                        |logo| {
+                            gpui_kit::img(logo)
+                                .size(px(24.0 * UI_SCALE))
+                                .into_any_element()
+                        },
                     )
                 }),
         )
@@ -94,10 +100,14 @@ pub(in crate::app::render) fn sidebar_logo_toggle_button(
                 .justify_center()
                 .invisible()
                 .group_hover(hover_group, |style| style.visible())
-                .child(gpui_kit::svg()
-                    .data(include_bytes!("../../../../assets/icons/sidebar-collapse.svg"))
-                    .size(px(16.0 * UI_SCALE))
-                    .text_color(rgb(theme.text))),
+                .child(
+                    gpui_kit::svg()
+                        .data(include_bytes!(
+                            "../../../../assets/icons/sidebar-collapse.svg"
+                        ))
+                        .size(px(16.0 * UI_SCALE))
+                        .text_color(rgb(theme.text)),
+                ),
         )
         .on_click(cx.listener(|this, _, window, cx| {
             this.animate_sidebar_toggle(window, cx);
@@ -130,7 +140,11 @@ pub(super) fn render_sidebar_header(
         } else {
             visual::anarc_logo().map_or_else(
                 || Icon::new(IconName::Sparkles).into_any_element(),
-                |logo| gpui_kit::img(logo).size(px(24.0 * UI_SCALE)).into_any_element(),
+                |logo| {
+                    gpui_kit::img(logo)
+                        .size(px(24.0 * UI_SCALE))
+                        .into_any_element()
+                },
             )
         })
         .child(sidebar_toggle_button(

@@ -428,13 +428,12 @@ impl Render for Anarc {
                         if has_root_updates {
                             for tab_id in &visible_ids {
                                 if let Some((title, url)) = this.engine.take_updates(tab_id)
-                                {
-                                    if let Some(tab) = this
+                                    && let Some(tab) = this
                                         .active_space_mut()
                                         .tabs
                                         .iter_mut()
                                         .find(|tab| tab.id == *tab_id)
-                                    {
+                                {
                                         if let Some(title) =
                                             title.filter(|title| !title.is_empty())
                                         {
@@ -447,7 +446,6 @@ impl Render for Anarc {
                                         {
                                             tab.url = url;
                                         }
-                                    }
                                 }
                             }
                             this.schedule_browser_state_save(cx);
@@ -609,7 +607,9 @@ impl Render for Anarc {
         #[cfg(not(test))]
         let active_tab_url = active_tab.map(|tab| tab.url.clone()).unwrap_or_default();
         #[cfg(not(test))]
-        let split_pair = (!watching_agent).then(|| self.current_split_pair()).flatten();
+        let split_pair = (!watching_agent)
+            .then(|| self.current_split_pair())
+            .flatten();
 
         #[cfg(not(test))]
         let scale = _window.scale_factor();
@@ -701,7 +701,15 @@ impl Render for Anarc {
                         .tabs
                         .iter()
                         .find(|tab| &tab.id == id)
-                        .map(|tab| (id.clone(), tab.url.clone(), *width, *height, (tab.incognito || self.private_window)))
+                        .map(|tab| {
+                            (
+                                id.clone(),
+                                tab.url.clone(),
+                                *width,
+                                *height,
+                                (tab.incognito || self.private_window),
+                            )
+                        })
                 })
                 .collect::<Vec<_>>();
             for (tab_id, url, width, height, incognito) in &pane_browsers {

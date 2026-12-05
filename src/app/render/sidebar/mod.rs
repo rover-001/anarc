@@ -111,12 +111,18 @@ impl Anarc {
             .when(!sidebar_collapsed, |el| el.px_3())
             .py_3()
             .gap_2()
-            .bg(rgb(if self.private_window { visual::PRIVATE_WINDOW_SIDEBAR_BG } else { theme.base }))
-            .when(!self.private_window, |sidebar| sidebar.child(visual::space_backdrop(
-                self.space_modal
-                    .as_ref()
-                    .map_or(active_space, |modal| &modal.theme_draft),
-            )))
+            .bg(rgb(if self.private_window {
+                visual::PRIVATE_WINDOW_SIDEBAR_BG
+            } else {
+                theme.base
+            }))
+            .when(!self.private_window, |sidebar| {
+                sidebar.child(visual::space_backdrop(
+                    self.space_modal
+                        .as_ref()
+                        .map_or(active_space, |modal| &modal.theme_draft),
+                ))
+            })
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -240,7 +246,11 @@ impl Anarc {
                 in_space_transition,
                 cx,
             ))
-            .child(controls::render_new_tab_action(theme, self.private_window, cx))
+            .child(controls::render_new_tab_action(
+                theme,
+                self.private_window,
+                cx,
+            ))
             .child(
                 // Empty sidebar canvas opens the same quick actions as a space menu.
                 div()

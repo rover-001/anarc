@@ -88,7 +88,14 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(gpui_kit::TitlebarOptions {
-                        title: Some(if private_window { "Anarc Incognito" } else { "Anarc" }.into()),
+                        title: Some(
+                            if private_window {
+                                "Anarc Incognito"
+                            } else {
+                                "Anarc"
+                            }
+                            .into(),
+                        ),
                         appears_transparent: true,
                         traffic_light_position: Some(gpui_kit::point(px(9.0), px(9.0))),
                     }),
@@ -106,8 +113,18 @@ fn main() {
                 },
                 cx,
                 |window, cx| {
-                    window.set_window_title(if private_window { "Anarc Incognito" } else { "Anarc" });
-                    let view = cx.new(|cx| if private_window { app::Anarc::new_private(window, cx) } else { app::Anarc::new(window, cx) });
+                    window.set_window_title(if private_window {
+                        "Anarc Incognito"
+                    } else {
+                        "Anarc"
+                    });
+                    let view = cx.new(|cx| {
+                        if private_window {
+                            app::Anarc::new_private(window, cx)
+                        } else {
+                            app::Anarc::new(window, cx)
+                        }
+                    });
                     agent::telemetry::telemetry()
                         .counters
                         .set_startup_ms(startup_started.elapsed().as_millis() as u64);
@@ -182,11 +199,7 @@ fn set_fd_cloexec(fd: std::os::raw::c_int) -> bool {
     const F_SETFD: std::os::raw::c_int = 2;
     const FD_CLOEXEC: std::os::raw::c_int = 1;
     unsafe extern "C" {
-        fn fcntl(
-            fd: std::os::raw::c_int,
-            cmd: std::os::raw::c_int,
-            ...
-        ) -> std::os::raw::c_int;
+        fn fcntl(fd: std::os::raw::c_int, cmd: std::os::raw::c_int, ...) -> std::os::raw::c_int;
     }
     unsafe {
         let flags = fcntl(fd, F_GETFD);
@@ -208,11 +221,8 @@ mod tests {
         const F_SETFD: std::os::raw::c_int = 2;
         const FD_CLOEXEC: std::os::raw::c_int = 1;
         unsafe extern "C" {
-            fn fcntl(
-                fd: std::os::raw::c_int,
-                cmd: std::os::raw::c_int,
-                ...
-            ) -> std::os::raw::c_int;
+            fn fcntl(fd: std::os::raw::c_int, cmd: std::os::raw::c_int, ...)
+            -> std::os::raw::c_int;
         }
 
         let file = std::fs::File::open("/dev/null").expect("open /dev/null");
