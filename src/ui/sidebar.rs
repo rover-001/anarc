@@ -14,7 +14,7 @@ pub fn section_label(label: &str) -> impl IntoElement {
         .child(label.to_owned())
 }
 
-pub fn new_tab_button(theme: SpaceTheme) -> impl IntoElement {
+pub fn new_tab_button(theme: SpaceTheme, private_window: bool) -> impl IntoElement {
     div()
         .id("new-tab")
         .w_full()
@@ -42,5 +42,5 @@ pub fn new_tab_button(theme: SpaceTheme) -> impl IntoElement {
                 .justify_center()
                 .child(Icon::new(IconName::Plus)),
         )
-        .child(div().flex_1().text_sm().child("New tab"))
+        .child(div().flex_1().text_sm().child(if private_window { "New private tab" } else { "New tab" }))
 }

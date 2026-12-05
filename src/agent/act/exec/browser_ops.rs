@@ -175,12 +175,7 @@ pub(super) fn execute_space_action(
     let t = target.trim();
     let space_id = if let Ok(idx) = t.parse::<usize>() {
         idx.checked_sub(1)
-            .and_then(|i| {
-                app.spaces()
-                    .iter()
-                    .filter(|s| !s.is_agent_space())
-                    .nth(i)
-            })
+            .and_then(|i| app.spaces().iter().filter(|s| !s.is_agent_space()).nth(i))
             .map(|s| s.id.clone())
     } else {
         let lower = t.to_lowercase();
@@ -200,6 +195,19 @@ pub(super) fn execute_space_action(
         note_error(ErrorCode::NotFound);
         format!("unknown space '{t}'. use: tabs")
     })?;
+    if app
+        .spaces()
+        .iter()
+        .find(|space| space.id == space_id)
+        .is_some_and(|space| {
+            space
+                .active
+                .as_deref()
+                .is_some_and(|id| app.is_tab_incognito(id))
+        })
+    {
+        return Err(crate::agent::policy::PRIVATE_TAB_DENIED.into());
+    }
     app.activate_space(&space_id);
     Ok(())
 }
@@ -210,6 +218,9 @@ pub(super) fn execute_split_action(
 ) -> Result<(), String> {
     match action {
         SplitAction::WithNext => {
+            if app.active_space().tabs.iter().any(|tab| tab.incognito) {
+                return Err(crate::agent::policy::PRIVATE_TAB_DENIED.into());
+            }
             app.split_active_with_next();
         }
         SplitAction::Exit => {

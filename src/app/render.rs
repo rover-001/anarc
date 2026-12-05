@@ -579,7 +579,12 @@ impl Render for Anarc {
                 _ => visual::theme_for_space(active_space),
             },
         );
-        let theme = if ui::motion::reduced_motion() {
+        let target_theme = if self.private_window {
+            visual::private_window_theme()
+        } else {
+            target_theme
+        };
+        let theme = if self.private_window || ui::motion::reduced_motion() {
             target_theme
         } else {
             self.theme_transition
@@ -696,7 +701,7 @@ impl Render for Anarc {
                         .tabs
                         .iter()
                         .find(|tab| &tab.id == id)
-                        .map(|tab| (id.clone(), tab.url.clone(), *width, *height, tab.incognito))
+                        .map(|tab| (id.clone(), tab.url.clone(), *width, *height, (tab.incognito || self.private_window)))
                 })
                 .collect::<Vec<_>>();
             for (tab_id, url, width, height, incognito) in &pane_browsers {
@@ -973,7 +978,9 @@ impl Render for Anarc {
             outgoing_space_overlay,
         );
         #[cfg(not(test))]
-        if crate::settings::telemetry_consent() == anarc_telemetry::config::ConsentState::Unset {
+        if !self.private_window
+            && crate::settings::telemetry_consent() == anarc_telemetry::config::ConsentState::Unset
+        {
             return div()
                 .relative()
                 .size_full()

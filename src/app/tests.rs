@@ -33,6 +33,53 @@ fn isolated_config_dir(test: &str) -> IsolatedConfigDir {
     IsolatedConfigDir { previous, path }
 }
 
+#[test]
+fn settings_routes_and_search_aliases_resolve_locally() {
+    assert_eq!(
+        SettingsSection::from_settings_url("anarc://settings"),
+        Some(SettingsSection::General)
+    );
+    assert_eq!(
+        SettingsSection::from_settings_url("anarc://settings/performance"),
+        Some(SettingsSection::Performance)
+    );
+    assert_eq!(
+        SettingsSection::from_settings_url("anarc://settings/privacy/shield"),
+        Some(SettingsSection::Privacy)
+    );
+    assert_eq!(
+        SettingsSection::from_settings_url("anarc://settingsfake"),
+        None
+    );
+    assert!(SettingsSection::Privacy.matches_search("ad blocker"));
+    assert!(SettingsSection::Performance.matches_search("GPU".to_ascii_lowercase().as_str()));
+    assert!(SettingsSection::Agents.matches_search("ai permissions"));
+}
+
+#[test]
+fn existing_agent_choice_is_migrated_without_changing_new_installs_or_explicit_choices() {
+    let mut new_config = crate::plugin::PluginConfig::default();
+    assert!(!super::actions::migrate_existing_agent_default(
+        &mut new_config,
+        false
+    ));
+    assert!(new_config.plugins.get("anarc.agent").is_none());
+
+    let mut old_config = crate::plugin::PluginConfig::default();
+    assert!(super::actions::migrate_existing_agent_default(
+        &mut old_config,
+        true
+    ));
+    assert_eq!(old_config.plugins["anarc.agent"].enabled, Some(true));
+
+    old_config.plugins.get_mut("anarc.agent").unwrap().enabled = Some(false);
+    assert!(!super::actions::migrate_existing_agent_default(
+        &mut old_config,
+        true
+    ));
+    assert_eq!(old_config.plugins["anarc.agent"].enabled, Some(false));
+}
+
 fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
     crate::plugins::set_split_view_enabled_for_test(true);
     let address = cx.new(|cx| InputState::new(window, cx));
@@ -50,12 +97,35 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
     let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in page"));
     let command_input =
         cx.new(|cx| InputState::new(window, cx).placeholder("Search tabs, history, and actions"));
+    let settings_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
+    let new_tab_search =
+        cx.new(|cx| InputState::new(window, cx).placeholder("Search or type a URL"));
     let command_subscription = cx.subscribe(&command_input, |this: &mut Anarc, _, event, cx| {
         if matches!(event, InputEvent::Change) {
             this.selected_command = 0;
             cx.notify();
         }
     });
+    let settings_search_subscription =
+        cx.subscribe(&settings_search, |this: &mut Anarc, _, event, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                let query = this.settings_search.read(cx).value().to_ascii_lowercase();
+                if let Some(section) = SettingsSection::ALL
+                    .into_iter()
+                    .find(|section| section.matches_search(&query))
+                {
+                    this.set_settings_section(section);
+                }
+            }
+            cx.notify();
+        });
+    let new_tab_search_subscription =
+        cx.subscribe(&new_tab_search, |this: &mut Anarc, _, event, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit_new_tab_search(None, cx);
+                cx.notify();
+            }
+        });
     let (spaces, active_space) = create_default_space();
     let panel_registry = crate::plugin::new_panel_registry();
     let mut engine = engine::Engine::new();
@@ -90,6 +160,10 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         reset_address_for_tab_change: false,
         find_input,
         command_input,
+        settings_search,
+        new_tab_search,
+        new_tab_ask_mode: false,
+        new_tab_section_tab: super::state::NewTabSectionTab::Favorites,
         command_palette_scroll: gpui_kit::UniformListScrollHandle::new(),
         sidebar_scroll: gpui_kit::ScrollHandle::new(),
         browser_focus_handle: cx.focus_handle(),
@@ -120,6 +194,8 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
         split_resizing_horizontal: false,
         _address_subscription: address_subscription,
         _command_subscription: command_subscription,
+        _settings_search_subscription: settings_search_subscription,
+        _new_tab_search_subscription: new_tab_search_subscription,
         show_find: false,
         show_command_palette: false,
         selected_command: 0,
@@ -202,6 +278,7 @@ fn test_app(window: &mut Window, cx: &mut Context<Anarc>) -> Anarc {
             plugins
         },
         panel_registry,
+        private_window: false,
         pending_plugin_review: None,
         plugin_action_error: None,
         expanded_plugins: std::collections::HashSet::new(),
@@ -244,7 +321,7 @@ fn browser_tab_shortcuts_work_from_focused_address_bar(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
-fn incognito_shortcut_toggles_private_tab_and_keeps_new_tabs_private(
+fn incognito_shortcut_preserves_regular_window_and_private_tabs_stay_private(
     cx: &mut gpui::TestAppContext,
 ) {
     let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
@@ -257,23 +334,48 @@ fn incognito_shortcut_toggles_private_tab_and_keeps_new_tabs_private(
         })
         .expect("open test window")
     });
-
-    dispatch_test_key(cx, handle, "ctrl-shift-n");
-    view.read_with(cx, |app, _| {
-        assert!(app.is_tab_incognito(app.active_tab_id()));
-        assert_eq!(app.active_space().tabs.len(), 2);
-    });
-
-    dispatch_test_key(cx, handle, "ctrl-t");
-    view.read_with(cx, |app, _| {
-        assert!(app.is_tab_incognito(app.active_tab_id()));
-        assert_eq!(app.active_space().tabs.len(), 3);
-    });
-
     dispatch_test_key(cx, handle, "ctrl-shift-n");
     view.read_with(cx, |app, _| {
         assert!(!app.is_tab_incognito(app.active_tab_id()));
-        assert_eq!(app.active_tab_id(), "tab-1");
+        assert_eq!(app.active_space().tabs.len(), 1);
+    });
+    view.update(cx, |app, _| {
+        app.private_window = true;
+        app.active_space_mut().tabs[0].incognito = true;
+        app.add_tab();
+        assert!(app.is_tab_incognito(app.active_tab_id()));
+        assert_eq!(app.active_space().tabs.len(), 2);
+    });
+}
+
+#[gpui::test]
+fn new_tab_preference_opens_custom_and_blank_pages_without_changing_private_tabs(
+    cx: &mut gpui::TestAppContext,
+) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+
+    view.update(cx, |app, _| {
+        app.preferences.new_tab_mode = crate::settings::NewTabMode::CustomUrl(
+            "https://example.com/start".into(),
+        );
+        app.add_tab();
+        assert_eq!(app.active_space().tabs.last().unwrap().url, "https://example.com/start");
+
+        app.preferences.new_tab_mode = crate::settings::NewTabMode::Blank;
+        app.add_tab();
+        assert_eq!(app.active_space().tabs.last().unwrap().url, "about:blank#anarc-blank");
+
+        app.toggle_incognito();
+        assert!(!app.active_space().tabs.last().unwrap().incognito);
         assert_eq!(app.active_space().tabs.len(), 3);
     });
 }
@@ -329,6 +431,39 @@ fn clicking_plugins_keeps_settings_open_over_a_blank_tab(cx: &mut gpui::TestAppC
     view.read_with(cx, |app, _| {
         assert!(app.app_page == Some(AppPage::Settings));
         assert!(app.settings_section == SettingsSection::Plugins);
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn settings_search_filters_navigation_and_opens_matching_page(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |app, cx| {
+            app.app_page = Some(AppPage::Settings);
+            app.settings_search
+                .update(cx, |input, cx| input.set_value("GPU", window, cx));
+            cx.notify();
+        });
+    })
+    .unwrap();
+
+    let mut window = gpui::VisualTestContext::from_window(handle, cx);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let performance = window.debug_bounds("settings-tab-Performance").unwrap();
+    assert!(window.debug_bounds("settings-tab-Plugins").is_none());
+    window.simulate_click(performance.center(), gpui::Modifiers::none());
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.settings_section, SettingsSection::Performance);
     });
 }
 
@@ -2165,11 +2300,7 @@ fn open_popup_tab_opens_a_normal_new_tab(cx: &mut gpui::TestAppContext) {
         app.open_popup_tab("personal", "https://accounts.example.com/oauth".to_string());
         assert_eq!(app.active_space, "personal");
         assert_eq!(app.active_space().tabs.len(), tabs_before + 1);
-        let new_tab = app
-            .active_space()
-            .tabs
-            .last()
-            .expect("new tab exists");
+        let new_tab = app.active_space().tabs.last().expect("new tab exists");
         assert_eq!(new_tab.url, "https://accounts.example.com/oauth");
         assert_eq!(app.active_tab_id(), new_tab.id);
     });
@@ -2700,4 +2831,72 @@ fn agent_background_tabs_stay_isolated_and_clean_up(cx: &mut gpui::TestAppContex
         window.debug_bounds("agent-space-card").is_none(),
         "Agent space card should disappear once agent tabs are cleaned up"
     );
+}
+
+#[gpui::test]
+fn new_tab_inner_section_renders_and_submits_search_and_ask(cx: &mut gpui::TestAppContext) {
+    let _global_guard = crate::plugins::GLOBAL_FEATURE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| test_app(window, cx))
+        })
+        .expect("open test window")
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    assert!(window.debug_bounds("new-tab-inner").is_some());
+    assert!(window.debug_bounds("new-tab-search-bar").is_some());
+    assert!(window.debug_bounds("new-tab-icon-google").is_some());
+
+    window.update(|window, cx| {
+        view.update(cx, |app, cx| {
+            app.new_tab_search.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.set_value("rust lang", window, cx);
+            });
+            assert!(!app.new_tab_ask_mode);
+        });
+    });
+    window.run_until_parked();
+
+    // Tab switches between Search and Ask while new_tab_search is focused.
+    dispatch_test_key(cx, handle, "tab");
+    view.read_with(cx, |app, _| assert!(app.new_tab_ask_mode));
+    dispatch_test_key(cx, handle, "tab");
+    view.read_with(cx, |app, _| assert!(!app.new_tab_ask_mode));
+
+    // Submitting in Search mode navigates to Google Search and clears the input.
+    dispatch_test_key(cx, handle, "enter");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.new_tab_search.read(cx).value().to_string(), "");
+        let active = app.displayed_tab().expect("active tab");
+        assert_eq!(active.url, "https://www.google.com/search?q=rust+lang");
+    });
+
+    // Open another new tab and submit in Ask mode.
+    dispatch_test_key(cx, handle, "ctrl-t");
+    window.update(|window, cx| {
+        view.update(cx, |app, cx| {
+            app.new_tab_ask_mode = true;
+            app.new_tab_search.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.set_value("explain gpui", window, cx);
+            });
+        });
+    });
+    window.run_until_parked();
+    dispatch_test_key(cx, handle, "enter");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.new_tab_search.read(cx).value().to_string(), "");
+        let active = app.displayed_tab().expect("active tab");
+        assert_eq!(
+            active.url,
+            "https://www.google.com/search?udm=50&q=explain+gpui"
+        );
+    });
 }

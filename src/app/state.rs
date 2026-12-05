@@ -11,9 +11,139 @@ pub(crate) enum SettingsSection {
     #[default]
     General,
     Appearance,
+    Spaces,
+    Search,
     Shortcuts,
+    Downloads,
+    Performance,
+    Agents,
     Plugins,
     Privacy,
+    Data,
+    Advanced,
+    About,
+    Account,
+    Projects,
+    Models,
+    Memory,
+    ContextAwareness,
+    Passwords,
+    Routines,
+    Channels,
+    Developers,
+    MiniPopup,
+    Lasso,
+    ArchivedChats,
+}
+
+impl SettingsSection {
+    pub(crate) const ALL: [Self; 13] = [
+        Self::General, Self::Appearance, Self::Spaces, Self::Search,
+        Self::Shortcuts, Self::Downloads, Self::Performance, Self::Agents,
+        Self::Plugins, Self::Privacy, Self::Data, Self::Advanced, Self::About,
+    ];
+
+    pub(crate) fn matches_search(self, query: &str) -> bool {
+        let text = match self {
+            Self::General => "general default page zoom startup new tab website",
+            Self::Appearance => "appearance theme color sidebar font zoom layout",
+            Self::Spaces => "spaces tabs profile pinned favorites folders split view workspace",
+            Self::Search => "search commands engine google bing duckduckgo address bar suggestions",
+            Self::Shortcuts => "shortcuts keyboard keybindings commands navigation",
+            Self::Downloads => "downloads files saved open history",
+            Self::Performance => "performance graphics gpu vulkan angle frame rate fps",
+            Self::Agents => "ai agents agent access permissions local control",
+            Self::Plugins => "plugins mcps extensions themes site styles keymaps",
+            Self::Privacy => "privacy security shield ad blocker tracker cookies telemetry",
+            Self::Data => "data history clear browsing profile storage folder",
+            Self::Advanced => "advanced configuration local logs diagnostic",
+            Self::About => "about anarc browser version operating system",
+            Self::Account => "account sync profile sign in",
+            Self::Projects => "projects workspaces",
+            Self::Models => "models ai providers",
+            Self::Memory => "memory ai remembered context",
+            Self::ContextAwareness => "context awareness ai browsing",
+            Self::Passwords => "passwords autofill credentials passkeys",
+            Self::Routines => "routines automation schedules",
+            Self::Channels => "channels messages",
+            Self::Developers => "developers tools debugging",
+            Self::MiniPopup => "mini popup floating window",
+            Self::Lasso => "lasso selection capture",
+            Self::ArchivedChats => "archived chats conversations",
+        };
+        query.split_whitespace().all(|word| text.contains(word))
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::Spaces => "spaces",
+            Self::Search => "search",
+            Self::Shortcuts => "shortcuts",
+            Self::Downloads => "downloads",
+            Self::Performance => "performance",
+            Self::Agents => "agents",
+            Self::Plugins => "plugins",
+            Self::Privacy => "privacy",
+            Self::Data => "data",
+            Self::Advanced => "advanced",
+            Self::About => "about",
+            Self::Account => "account",
+            Self::Projects => "projects",
+            Self::Models => "models",
+            Self::Memory => "memory",
+            Self::ContextAwareness => "context-awareness",
+            Self::Passwords => "passwords",
+            Self::Routines => "routines",
+            Self::Channels => "channels",
+            Self::Developers => "developers",
+            Self::MiniPopup => "mini-popup",
+            Self::Lasso => "lasso",
+            Self::ArchivedChats => "archived-chats",
+        }
+    }
+
+    pub(crate) fn from_settings_url(url: &str) -> Option<Self> {
+        let path = url.strip_prefix("anarc://settings")?;
+        if !path.is_empty() && !path.starts_with(['/', '?', '#']) {
+            return None;
+        }
+        let slug = path
+            .trim_start_matches('/')
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("");
+        match slug {
+            "" | "general" => Some(Self::General),
+            "appearance" => Some(Self::Appearance),
+            "spaces" => Some(Self::Spaces),
+            "search" => Some(Self::Search),
+            "shortcuts" => Some(Self::Shortcuts),
+            "downloads" => Some(Self::Downloads),
+            "performance" => Some(Self::Performance),
+            "agents" => Some(Self::Agents),
+            "plugins" => Some(Self::Plugins),
+            "privacy" => Some(Self::Privacy),
+            "data" => Some(Self::Data),
+            "advanced" => Some(Self::Advanced),
+            "about" => Some(Self::About),
+            "account" => Some(Self::Account),
+            "projects" => Some(Self::Projects),
+            "models" => Some(Self::Models),
+            "memory" => Some(Self::Memory),
+            "context-awareness" => Some(Self::ContextAwareness),
+            "passwords" => Some(Self::Passwords),
+            "routines" => Some(Self::Routines),
+            "channels" => Some(Self::Channels),
+            "developers" => Some(Self::Developers),
+            "mini-popup" => Some(Self::MiniPopup),
+            "lasso" => Some(Self::Lasso),
+            "archived-chats" => Some(Self::ArchivedChats),
+
+            _ => None,
+        }
+    }
 }
 
 pub(super) struct PendingPluginReview {
@@ -156,6 +286,13 @@ impl SidebarWidthTransition {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum NewTabSectionTab {
+    #[default]
+    Favorites,
+    Recent,
+}
+
 pub(crate) struct Anarc {
     pub(super) spaces: Vec<Space>,
     pub(super) active_space: String,
@@ -187,11 +324,17 @@ pub(crate) struct Anarc {
     pub(super) reset_address_for_tab_change: bool,
     pub(super) find_input: gpui_kit::Entity<InputState>,
     pub(super) command_input: gpui_kit::Entity<InputState>,
+    pub(super) settings_search: gpui_kit::Entity<InputState>,
+    pub(super) new_tab_search: gpui_kit::Entity<InputState>,
+    pub(super) new_tab_ask_mode: bool,
+    pub(super) new_tab_section_tab: NewTabSectionTab,
     pub(super) command_palette_scroll: gpui_kit::UniformListScrollHandle,
     pub(super) sidebar_scroll: gpui_kit::ScrollHandle,
     pub(crate) browser_focus_handle: gpui_kit::FocusHandle,
     pub(super) _address_subscription: gpui_kit::Subscription,
     pub(super) _command_subscription: gpui_kit::Subscription,
+    pub(super) _settings_search_subscription: gpui_kit::Subscription,
+    pub(super) _new_tab_search_subscription: gpui_kit::Subscription,
     pub(super) show_find: bool,
     pub(super) show_command_palette: bool,
     pub(super) selected_command: usize,
@@ -206,6 +349,7 @@ pub(crate) struct Anarc {
     #[cfg(not(test))]
     pub(super) active_zoom_target: Option<(String, String)>,
     pub(super) show_suggestions: bool,
+    pub(crate) private_window: bool,
     pub(crate) engine: crate::engine::Engine,
     pub(super) web_viewport: gpui_kit::Entity<WebViewport>,
     pub(super) second_web_viewport: gpui_kit::Entity<WebViewport>,

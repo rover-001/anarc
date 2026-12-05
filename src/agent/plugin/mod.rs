@@ -107,7 +107,7 @@ pub(crate) fn descriptor() -> PluginDescriptor {
             "Agent control server exposing see, do, read, find, shot tools over local socket"
                 .to_string(),
         permissions: Vec::new(),
-        enabled_by_default: true,
+        enabled_by_default: false,
         can_toggle: true,
     }
 }
@@ -119,6 +119,19 @@ pub(crate) fn register(host: &mut PluginHost) {
 #[cfg(test)]
 mod tests {
     use anarc_telemetry::schema::ActionKind;
+
+    #[test]
+    fn agent_access_is_opt_in_but_explicit_enablement_is_preserved() {
+        let mut manager = crate::plugin::PluginManagerModel::default();
+        manager.register(super::descriptor(), crate::plugin::RuntimeStatus::Pending);
+
+        let default_config = crate::plugin::PluginConfig::default();
+        assert!(!manager.rows(&default_config)[0].enabled);
+
+        let enabled_config: crate::plugin::PluginConfig =
+            toml::from_str("[plugins.\"anarc.agent\"]\nenabled = true\n").unwrap();
+        assert!(manager.rows(&enabled_config)[0].enabled);
+    }
 
     #[test]
     fn dsl_ops_map_to_action_kinds_without_a_browser() {

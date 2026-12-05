@@ -5,6 +5,7 @@ use crate::agent::observe::{
     build_read_call_script, build_read_ref_call_script, build_see_call_script, execute_find,
     format_see_output, format_see_output_paged,
 };
+use crate::agent::policy::{PRIVATE_TAB_DENIED, agent_tab_visible};
 use crate::agent::protocol::{AgentRequest, AgentResponse};
 use crate::agent::refs::RawIndex;
 
@@ -108,6 +109,10 @@ pub(crate) fn handle_agent_request(
             let _ = resp_tx.try_send(AgentResponse::err(no_such_tab(&compact_tabs(app))));
             return;
         };
+        if app.is_tab_incognito(&target) {
+            let _ = resp_tx.try_send(AgentResponse::err(PRIVATE_TAB_DENIED));
+            return;
+        }
         if !app.engine.has_browser(&target) {
             if !app.engine.is_initialized() {
                 note_error(ErrorCode::Other);
@@ -194,6 +199,7 @@ pub(crate) fn handle_agent_request(
                     space
                         .tabs
                         .iter()
+                        .filter(|tab| agent_tab_visible(tab))
                         .map(move |tab| format!("{:?} {}", tab.id, browser_state(app, &tab.id)))
                 })
                 .collect::<Vec<_>>()
@@ -231,12 +237,20 @@ pub(crate) fn handle_agent_request(
         AgentRequest::Tabs => {
             let active_space = app.active_space();
             let active_space_id = active_space.id.clone();
-            let active_tab = app.active_tab_id().to_string();
-            let mut lines = vec![format!(
-                "Active: {} (Workspace: {} ({}) [ACTIVE] · use \"tab new\" to open a tab here)",
-                active_tab, active_space.name, active_space_id
-            )];
-            for tab in &active_space.tabs {
+            let active_private = app.is_tab_incognito(app.active_tab_id());
+            let mut lines = if active_private {
+                vec!["Active: private tab (agent access blocked)".to_string()]
+            } else {
+                vec![format!(
+                    "Active: {} (Workspace: {} ({}) [ACTIVE] · use \"tab new\" to open a tab here)",
+                    app.active_tab_id(), active_space.name, active_space_id
+                )]
+            };
+            for tab in active_space
+                .tabs
+                .iter()
+                .filter(|tab| agent_tab_visible(tab))
+            {
                 let active_mark = if active_space.active.as_deref() == Some(&tab.id) {
                     "*"
                 } else {
@@ -264,7 +278,14 @@ pub(crate) fn handle_agent_request(
                 .spaces()
                 .iter()
                 .filter(|s| s.id != active_space_id && !s.is_agent_space())
-                .map(|s| format!("{} ({}, {} tabs)", s.name, s.id, s.tabs.len()))
+                .map(|s| {
+                    format!(
+                        "{} ({}, {} tabs)",
+                        s.name,
+                        s.id,
+                        s.tabs.iter().filter(|tab| agent_tab_visible(tab)).count()
+                    )
+                })
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
@@ -275,12 +296,13 @@ pub(crate) fn handle_agent_request(
             if let Some(agent) = app.agent_space()
                 && !agent.tabs.is_empty()
             {
+                let visible_count = agent.tabs.iter().filter(|tab| agent_tab_visible(tab)).count();
                 lines.push(format!(
                     "Agent space ({}, {} background tabs):",
                     agent.id,
-                    agent.tabs.len()
+                    visible_count
                 ));
-                for tab in &agent.tabs {
+                for tab in agent.tabs.iter().filter(|tab| agent_tab_visible(tab)) {
                     let mut flags = vec!["agent".to_string()];
                     if let Some(tid) = &tab.task_id {
                         flags.push(format!("task={tid}"));
@@ -964,6 +986,7 @@ pub(crate) fn compact_tabs(app: &crate::app::Anarc) -> String {
         .tabs
         .iter()
         .enumerate()
+        .filter(|(_, tab)| agent_tab_visible(tab))
         .filter(|(index, _)| {
             *index < 7
                 || Some(*index) == active_index

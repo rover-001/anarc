@@ -68,7 +68,8 @@ pub(super) fn render(
                 && (active_tab_url.is_empty()
                     || active_tab_url == "about:blank"
                     || active_tab_url == "lumen://welcome"
-                    || active_tab_url == "anarc://welcome")
+                    || active_tab_url == "anarc://welcome"
+                    || SettingsSection::from_settings_url(&active_tab_url).is_some())
             {
                 changed |= viewport.clear_transition_image();
             }
@@ -448,27 +449,57 @@ pub(super) fn render(
                             ),
                     )
             }
+            .into_any_element()
+        } else if SettingsSection::from_settings_url(&active_tab_url).is_some() {
+            let zoom = crate::shield::url_host(&active_tab_url)
+                .and_then(|host| this.zoom_levels.get(&host).copied())
+                .map(|level| 1.2_f64.powf(level))
+                .unwrap_or(this.preferences.default_zoom_factor);
+            let content_width =
+                (f32::from(window.bounds().size.width) - sidebar_width_f32 - 2.0 * CONTENT_BEZEL_X)
+                    .max(0.0);
+            div()
+                .id("settings-tab-page")
+                .size_full()
+                .bg(rgb(theme.base))
+                .child(ui::app_pages::render(
+                    AppPage::Settings,
+                    theme,
+                    Vec::new(),
+                    zoom,
+                    this.engine.ad_blocker_enabled(),
+                    this.preferences.uncapped_fps,
+                    this.preferences.vulkan_angle,
+                    false,
+                    SettingsSection::from_settings_url(&active_tab_url)
+                        .unwrap_or(this.settings_section),
+                    this.settings_search.clone(),
+                    this.preferences.search_engine,
+                    this.preferences.sidebar_mode,
+                    this.active_space().color,
+                    this.plugin_rows(),
+                    this.pending_plugin_review(),
+                    this.plugin_action_error().map(str::to_owned),
+                    this.expanded_plugins.clone(),
+                    content_width,
+                    cx,
+                ))
+                .into_any_element()
         } else if active_tab_url == "lumen://welcome"
             || active_tab_url == "anarc://welcome"
             || active_tab_url == "about:blank"
             || active_tab_url.is_empty()
         {
-            div().id("empty-space").size_full().on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.focus_browser(window, cx);
-                    if this.show_suggestions {
-                        this.show_suggestions = false;
-                        this.selected_suggestion = None;
-                        cx.notify();
-                    }
-                }),
-            )
+            new_tab::render(this, theme, cx)
         } else {
-            div().id("web-viewport-entity").size_full().child(
-                AnyView::from(this.web_viewport.clone())
-                    .cached(StyleRefinement::default().size_full()),
-            )
+            div()
+                .id("web-viewport-entity")
+                .size_full()
+                .child(
+                    AnyView::from(this.web_viewport.clone())
+                        .cached(StyleRefinement::default().size_full()),
+                )
+                .into_any_element()
         })
         .into_any_element()
 }

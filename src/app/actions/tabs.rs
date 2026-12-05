@@ -92,6 +92,15 @@ impl Anarc {
         {
             self.focused_pane = pane_index;
         }
+        if let Some(section) = self
+            .active_space()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .and_then(|tab| SettingsSection::from_settings_url(&tab.url))
+        {
+            self.settings_section = section;
+        }
         if let Some(url) = target_nav {
             self.engine.navigate(tab_id, &url);
             self.save_state();
@@ -351,9 +360,7 @@ impl Anarc {
         let mut space = Space::new(crate::model::AGENT_SPACE_ID, "Agent", "cpu", 0x9aa6ff);
         space.is_agent = true;
         self.spaces.push(space);
-        self.spaces
-            .last_mut()
-            .expect("agent space just pushed")
+        self.spaces.last_mut().expect("agent space just pushed")
     }
 
     /// Opens a background tab inside the isolated Agent space without switching
@@ -378,7 +385,9 @@ impl Anarc {
             }
             index += 1;
         };
-        let target_url = url.filter(|u| !u.trim().is_empty()).unwrap_or("about:blank");
+        let target_url = url
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or("about:blank");
         let title = if target_url == "about:blank" {
             "Agent tab".to_owned()
         } else {
@@ -423,8 +432,7 @@ impl Anarc {
         task_id: Option<&str>,
         keep_failed_override: Option<bool>,
     ) -> (usize, usize) {
-        let keep_failed =
-            keep_failed_override.unwrap_or(self.preferences.keep_failed_agent_tabs);
+        let keep_failed = keep_failed_override.unwrap_or(self.preferences.keep_failed_agent_tabs);
         let Some(pos) = self.spaces.iter().position(|s| s.is_agent_space()) else {
             return (0, 0);
         };
@@ -463,6 +471,46 @@ impl Anarc {
         self.add_tab_with_privacy(incognito);
     }
 
+    pub(crate) fn set_new_tab_mode(
+        &mut self,
+        mode: crate::settings::NewTabMode,
+    ) -> Result<(), String> {
+        self.preferences.new_tab_mode = mode.validate()?;
+        self.plugins
+            .service(crate::plugin::SETTINGS)
+            .expect("core settings service is mounted")
+            .save_preferences(&self.preferences);
+        Ok(())
+    }
+
+    pub(crate) fn open_settings_tab(&mut self, section: SettingsSection) {
+        self.settings_section = section;
+        if self.app_page.is_some() {
+            self.close_app_page();
+        }
+        self.plugins_menu_open = false;
+        if let Some(existing_id) = self
+            .active_space()
+            .tabs
+            .iter()
+            .find(|tab| SettingsSection::from_settings_url(&tab.url).is_some())
+            .map(|tab| tab.id.clone())
+        {
+            self.activate_tab_in_active_space(&existing_id);
+            self.set_settings_section(section);
+            return;
+        }
+        self.add_tab_with_privacy(false);
+        let new_id = self.active_tab_id().to_owned();
+        if let Some(space) = self.spaces.iter_mut().find(|s| s.id == self.active_space)
+            && let Some(tab) = space.tabs.iter_mut().find(|t| t.id == new_id)
+        {
+            tab.title = "Settings".to_owned();
+            tab.url = format!("anarc://settings/{}", section.slug());
+        }
+        self.save_state();
+    }
+
     pub(crate) fn add_tab_in_folder(&mut self, folder_id: &str) {
         let incognito = self.is_tab_incognito(self.active_tab_id());
         self.add_tab_with_privacy(incognito);
@@ -471,6 +519,7 @@ impl Anarc {
     }
 
     fn add_tab_with_privacy(&mut self, incognito: bool) {
+        let incognito = incognito || self.private_window;
         self.watching_agent_tab = None;
         crate::agent::telemetry::telemetry()
             .counters
@@ -491,11 +540,12 @@ impl Anarc {
             .find(|space| space.id == self.active_space)
             .expect("active space must exist");
         let id = next_tab_id(space);
-        let mut tab = Tab::new(
-            &id,
-            if incognito { "Private tab" } else { "New tab" },
-            "about:blank",
-        );
+        let (title, url) = if incognito {
+            ("Private tab", "about:blank")
+        } else {
+            self.preferences.new_tab_mode.regular_tab_destination()
+        };
+        let mut tab = Tab::new(&id, title, url);
         tab.incognito = incognito;
         space.tabs.push(tab);
         space.active = Some(id.clone());
@@ -505,42 +555,16 @@ impl Anarc {
         self.save_state();
     }
 
-    /// Enter or leave private browsing. Entering opens (or focuses) an
-    /// off-the-record tab; leaving focuses the newest normal tab, creating one
-    /// if the space has none. Incognito tabs are never closed implicitly.
+    /// Open an independent off-the-record browser process, preserving this window.
     pub(crate) fn toggle_incognito(&mut self) {
-        self.close_app_page();
-        self.plugins_menu_open = false;
-        self.tab_context_menu = None;
-        self.space_context_menu = None;
-        self.folder_context_menu = None;
-        self.web_context_menu = None;
-        self.theme_editor = None;
-        self.show_suggestions = false;
-        self.address_editing = false;
-        self.reset_address_for_tab_change = true;
-        let active_id = self.active_tab_id().to_owned();
-        let target = if self.is_tab_incognito(&active_id) {
-            self.active_space()
-                .tabs
-                .iter()
-                .rev()
-                .find(|tab| !tab.incognito)
-                .map(|tab| tab.id.clone())
-        } else {
-            self.active_space()
-                .tabs
-                .iter()
-                .rev()
-                .find(|tab| tab.incognito)
-                .map(|tab| tab.id.clone())
-        };
-        if let Some(tab_id) = target {
-            self.activate_tab_in_active_space(&tab_id);
-        } else {
-            // No tab of the requested kind exists yet: `false` opens a private
-            // tab, `true` opens a normal one to leave private browsing.
-            self.add_tab_with_privacy(!self.is_tab_incognito(&active_id));
+        #[cfg(not(test))]
+        match std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe)
+                .env("ANARC_PRIVATE_WINDOW", "1")
+                .spawn()
+        }) {
+            Ok(_) => {}
+            Err(error) => eprintln!("Could not open private window: {error}"),
         }
     }
     pub(crate) fn close_active_tab(&mut self) {
@@ -577,6 +601,7 @@ impl Anarc {
             self.unload_kept_tab(tab_id);
             return true;
         }
+        let private_window = self.private_window;
         let Some(space) = self
             .spaces
             .iter_mut()
@@ -622,7 +647,7 @@ impl Anarc {
             }
         } else if space.tabs.is_empty() {
             let id = next_tab_id(space);
-            space.tabs.push(Tab::new(&id, "New tab", "about:blank"));
+            space.tabs.push(private_blank_tab(&id, private_window));
             space.active = Some(id.clone());
             activated_new_tab = Some(id);
             spawned_fallback_tab = true;
@@ -644,7 +669,7 @@ impl Anarc {
                 activated_new_tab = Some(next_regular);
             } else {
                 let id = next_tab_id(space);
-                space.tabs.push(Tab::new(&id, "New tab", "about:blank"));
+                space.tabs.push(private_blank_tab(&id, private_window));
                 space.active = Some(id.clone());
                 activated_new_tab = Some(id);
                 spawned_fallback_tab = true;
@@ -694,6 +719,7 @@ impl Anarc {
         }
     }
     pub(in crate::app) fn unload_kept_tab(&mut self, tab_id: &str) {
+        let private_window = self.private_window;
         let Some(space) = self
             .spaces
             .iter_mut()
@@ -794,7 +820,7 @@ impl Anarc {
                 });
             space.active = next_active.or_else(|| {
                 let id = next_tab_id(space);
-                space.tabs.push(Tab::new(&id, "New tab", "about:blank"));
+                space.tabs.push(private_blank_tab(&id, private_window));
                 Some(id)
             });
         }
@@ -903,11 +929,10 @@ impl Anarc {
         }
         // The free quadrant gets a fresh blank tab. Reusing an existing tab
         // here silently pulls in unrelated pages (for example a pinned inbox).
+        let private_window = self.private_window;
         let space = self.active_space_mut();
         let blank_id = next_tab_id(space);
-        space
-            .tabs
-            .push(Tab::new(&blank_id, "New tab", "about:blank"));
+        space.tabs.push(private_blank_tab(&blank_id, private_window));
         let (third, fourth) = if pane_index == 0 {
             (tab_id.to_owned(), blank_id)
         } else {
@@ -1005,11 +1030,7 @@ impl Anarc {
         existing_browser_id: Option<String>,
     ) {
         let incognito = self.is_tab_incognito(self.active_tab_id());
-        let Some(space) = self
-            .spaces
-            .iter_mut()
-            .find(|space| space.id == space_id)
-        else {
+        let Some(space) = self.spaces.iter_mut().find(|space| space.id == space_id) else {
             if let Some(browser_id) = existing_browser_id {
                 self.engine.close_browser(&browser_id);
             }
@@ -1092,4 +1113,10 @@ impl Anarc {
 
 pub(in crate::app) fn title_for_url(url: &str) -> String {
     crate::shield::url_host(url).unwrap_or_else(|| url.to_owned())
+}
+
+fn private_blank_tab(id: &str, private_window: bool) -> Tab {
+    let mut tab = Tab::new(id, if private_window { "Private tab" } else { "New tab" }, "about:blank");
+    tab.incognito = private_window;
+    tab
 }

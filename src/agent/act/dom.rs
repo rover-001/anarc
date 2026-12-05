@@ -8,7 +8,7 @@ pub(super) fn resolve_tab_target(
     app: &crate::app::Anarc,
     target: Option<&str>,
 ) -> Result<String, String> {
-    if let Some(t) = target {
+    let resolved = if let Some(t) = target {
         let t = t.trim();
         if let Ok(n) = t.parse::<usize>() {
             n.checked_sub(1)
@@ -19,7 +19,10 @@ pub(super) fn resolve_tab_target(
                     super::super::plugin::no_such_tab(&super::super::plugin::compact_tabs(app))
                 })
         } else if app.active_space().tabs.iter().any(|tab| tab.id == t)
-            || app.spaces().iter().any(|s| s.tabs.iter().any(|tab| tab.id == t))
+            || app
+                .spaces()
+                .iter()
+                .any(|s| s.tabs.iter().any(|tab| tab.id == t))
         {
             Ok(t.to_string())
         } else if let Some(tab) = app
@@ -48,7 +51,14 @@ pub(super) fn resolve_tab_target(
         } else {
             Ok(active.to_string())
         }
-    }
+    };
+    resolved.and_then(|id| {
+        if app.is_tab_incognito(&id) {
+            Err(super::super::policy::PRIVATE_TAB_DENIED.into())
+        } else {
+            Ok(id)
+        }
+    })
 }
 
 pub(super) fn check_click_policy(

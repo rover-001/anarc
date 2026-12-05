@@ -170,6 +170,7 @@ pub(super) fn render(
                     .child(sidebar::sidebar_logo_toggle_button(
                         "topbar-sidebar-toggle",
                         theme,
+                        this.private_window,
                         cx,
                     )),
             )

@@ -188,6 +188,7 @@ impl Anarc {
                     member,
                     active_tab_id == Some(member.0.as_str()),
                     animate_members,
+                    self.is_settings_sidebar_tab(&member.0),
                     theme,
                     cx,
                 ));
@@ -363,7 +364,11 @@ impl Anarc {
                             ))
                         })
                     })
-                    .child(tab_list::favicon(favicon.clone()))
+                    .child(if self.is_settings_sidebar_tab(id) {
+                        crate::ui::sidebar::rows::settings_tab_icon()
+                    } else {
+                        tab_list::favicon(favicon.clone())
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -584,6 +589,7 @@ fn render_split_member_row(
     member: &SidebarTab,
     member_selected: bool,
     animate_members: bool,
+    settings_tab: bool,
     theme: visual::SpaceTheme,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
@@ -640,7 +646,11 @@ fn render_split_member_row(
                         ))
                     })
                 })
-                .child(tab_list::favicon(member.2.clone()))
+                .child(if settings_tab {
+                    crate::ui::sidebar::rows::settings_tab_icon()
+                } else {
+                    tab_list::favicon(member.2.clone())
+                })
                 .child(
                     div()
                         .flex_1()

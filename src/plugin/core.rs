@@ -18,7 +18,7 @@ pub(crate) const PALETTE_COMMANDS: &[PaletteCommand] = &[
     },
     PaletteCommand {
         id: "toggle-incognito",
-        title: "Toggle incognito mode",
+        title: "New incognito window",
         detail: "Private browsing",
     },
     PaletteCommand {

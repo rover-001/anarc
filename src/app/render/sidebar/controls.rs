@@ -6,7 +6,7 @@ use super::open_sidebar_context_menu;
 /// Button that switches between the expanded and icon-only sidebar.
 pub(in crate::app::render) fn sidebar_toggle_button(
     id: &'static str,
-    collapsed: bool,
+    _collapsed: bool,
     theme: visual::SpaceTheme,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
@@ -30,12 +30,10 @@ pub(in crate::app::render) fn sidebar_toggle_button(
                 .text_color(rgb(theme.text))
         })
         .child(
-            Icon::new(if collapsed {
-                IconName::PanelLeftOpen
-            } else {
-                IconName::PanelLeftClose
-            })
-            .size(px(16.0 * UI_SCALE)),
+            gpui_kit::svg()
+                .data(include_bytes!("../../../../assets/icons/sidebar-collapse.svg"))
+                .size(px(16.0 * UI_SCALE))
+                .text_color(rgb(theme.text)),
         )
         .on_click(cx.listener(|this, _, window, cx| {
             this.animate_sidebar_toggle(window, cx);
@@ -48,6 +46,7 @@ pub(in crate::app::render) fn sidebar_toggle_button(
 pub(in crate::app::render) fn sidebar_logo_toggle_button(
     id: &'static str,
     theme: visual::SpaceTheme,
+    private_window: bool,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
     let group = format!("{id}-hover");
@@ -77,17 +76,14 @@ pub(in crate::app::render) fn sidebar_logo_toggle_button(
                 .items_center()
                 .justify_center()
                 .group_hover(hover_group.clone(), |style| style.invisible())
-                .child(visual::anarc_logo().map_or_else(
-                    || Icon::new(IconName::Sparkles).into_any_element(),
-                    |logo| {
-                        div()
-                            .size(px(24.0 * UI_SCALE))
-                            .flex_shrink_0()
-                            .opacity(0.92)
-                            .child(gpui_kit::img(logo).size_full())
-                            .into_any_element()
-                    },
-                )),
+                .child(if private_window {
+                    private_window_icon(theme, 24.0 * UI_SCALE)
+                } else {
+                    visual::anarc_logo().map_or_else(
+                        || Icon::new(IconName::Sparkles).into_any_element(),
+                        |logo| gpui_kit::img(logo).size(px(24.0 * UI_SCALE)).into_any_element(),
+                    )
+                }),
         )
         .child(
             div()
@@ -98,7 +94,10 @@ pub(in crate::app::render) fn sidebar_logo_toggle_button(
                 .justify_center()
                 .invisible()
                 .group_hover(hover_group, |style| style.visible())
-                .child(Icon::new(IconName::PanelLeftOpen).size(px(16.0 * UI_SCALE))),
+                .child(gpui_kit::svg()
+                    .data(include_bytes!("../../../../assets/icons/sidebar-collapse.svg"))
+                    .size(px(16.0 * UI_SCALE))
+                    .text_color(rgb(theme.text))),
         )
         .on_click(cx.listener(|this, _, window, cx| {
             this.animate_sidebar_toggle(window, cx);
@@ -108,6 +107,7 @@ pub(in crate::app::render) fn sidebar_logo_toggle_button(
 
 pub(super) fn render_sidebar_header(
     sidebar_collapsed: bool,
+    private_window: bool,
     theme: visual::SpaceTheme,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
@@ -125,17 +125,14 @@ pub(super) fn render_sidebar_header(
             gpui_kit::MouseButton::Right,
             cx.listener(open_sidebar_context_menu),
         )
-        .child(visual::anarc_logo().map_or_else(
-            || Icon::new(IconName::Sparkles).into_any_element(),
-            |logo| {
-                div()
-                    .size(px(24.0 * UI_SCALE))
-                    .flex_shrink_0()
-                    .opacity(0.92)
-                    .child(gpui_kit::img(logo).size_full())
-                    .into_any_element()
-            },
-        ))
+        .child(if private_window {
+            private_window_icon(theme, 24.0 * UI_SCALE)
+        } else {
+            visual::anarc_logo().map_or_else(
+                || Icon::new(IconName::Sparkles).into_any_element(),
+                |logo| gpui_kit::img(logo).size(px(24.0 * UI_SCALE)).into_any_element(),
+            )
+        })
         .child(sidebar_toggle_button(
             "sidebar-header-toggle",
             sidebar_collapsed,
@@ -146,6 +143,7 @@ pub(super) fn render_sidebar_header(
 
 pub(super) fn render_new_tab_action(
     theme: visual::SpaceTheme,
+    private_window: bool,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
     div()
@@ -154,7 +152,7 @@ pub(super) fn render_new_tab_action(
         .h(px(visual::TAB_ROW_HEIGHT))
         .cursor_pointer()
         .active(|style| style.opacity(0.92))
-        .child(ui::sidebar::new_tab_button(theme))
+        .child(ui::sidebar::new_tab_button(theme, private_window))
         .on_click(cx.listener(|this, _, window, cx| {
             this.add_tab();
             this.address.update(cx, |input, cx| {
@@ -336,7 +334,7 @@ impl Anarc {
                             .flex_shrink_0()
                             .child(space_switcher::settings_button(theme))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.app_page = Some(AppPage::Settings);
+                                this.open_settings_tab(this.settings_section);
                                 cx.notify();
                             })),
                     )
@@ -365,4 +363,12 @@ impl Anarc {
                     ),
             )
     }
+}
+
+fn private_window_icon(theme: visual::SpaceTheme, size: f32) -> gpui_kit::AnyElement {
+    gpui_kit::svg()
+        .data(include_bytes!("../../../../assets/icons/incognito.svg"))
+        .size(px(size))
+        .text_color(rgb(theme.text))
+        .into_any_element()
 }

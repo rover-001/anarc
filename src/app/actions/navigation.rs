@@ -135,6 +135,11 @@ impl Anarc {
         self.address_editing = false;
         let input = self.address.read(cx).value().to_string();
         let input = self.plugin_text_event("address.submit", input);
+        if let Some(section) = super::super::SettingsSection::from_settings_url(input.trim()) {
+            self.open_settings_tab(section);
+            cx.notify();
+            return;
+        }
         let search_engine = self.preferences.search_engine;
         let navigation = self
             .plugins
@@ -175,6 +180,11 @@ impl Anarc {
             input.set_value(target, window, cx);
         });
         let target = self.plugin_text_event("address.submit", target.to_string());
+        if let Some(section) = super::super::SettingsSection::from_settings_url(target.trim()) {
+            self.open_settings_tab(section);
+            cx.notify();
+            return;
+        }
         let search_engine = self.preferences.search_engine;
         let navigation = self
             .plugins
@@ -195,6 +205,59 @@ impl Anarc {
         }
         self.focus_browser(window, cx);
         self.save_state();
+    }
+
+    pub(in crate::app) fn submit_new_tab_search(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let raw = self.new_tab_search.read(cx).value().to_string();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let target = if self.new_tab_ask_mode
+            && !trimmed.starts_with("http://")
+            && !trimmed.starts_with("https://")
+        {
+            let encoded: String =
+                url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+            format!("https://www.google.com/search?udm=50&q={encoded}")
+        } else {
+            trimmed.to_owned()
+        };
+        if let Some(window) = window {
+            self.new_tab_search.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
+            self.navigate_to(&target, window, cx);
+        } else {
+            let input = self.plugin_text_event("address.submit", target);
+            let search_engine = self.preferences.search_engine;
+            let navigation = self
+                .plugins
+                .service(crate::plugin::NAVIGATION)
+                .expect("core navigation service is mounted");
+            let space = self.active_space_mut();
+            let Some((id, url, http_first)) =
+                navigation.submit_address(space, &input, search_engine)
+            else {
+                return;
+            };
+            let (url, http_first) = self.navigation_before(&id, url, http_first);
+            self.app_page = None;
+            self.remember_search(&input, &url);
+            if http_first {
+                self.engine.navigate_http_first(&id, &url);
+            } else {
+                self.engine.navigate(&id, &url);
+            }
+            self.browser_focused = true;
+            let tab_id = self.focused_tab_id().to_string();
+            self.engine.set_focus(&tab_id, true);
+            self.save_state();
+        }
     }
 
     /// Pastes the clipboard into the address field at the current selection.
@@ -273,7 +336,7 @@ impl Anarc {
             crate::plugin::EventMode::Parallel,
             query.to_owned(),
         );
-        let list = compute_suggestions(query);
+        let list = if self.private_window { Vec::new() } else { compute_suggestions(query) };
         self.show_suggestions = !list.is_empty();
         self.suggestions = list;
         if !query.trim().is_empty() {
@@ -322,7 +385,7 @@ impl Anarc {
         self.recent_searches.insert(0, query.to_string());
         self.recent_searches.truncate(10);
         #[cfg(not(test))]
-        history::save_recent_searches(&self.recent_searches);
+        if !self.private_window { history::save_recent_searches(&self.recent_searches); }
     }
     pub(in crate::app) fn move_suggestion_selection(&mut self, down: bool) {
         self.selected_suggestion =

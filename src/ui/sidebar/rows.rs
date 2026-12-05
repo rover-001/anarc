@@ -129,6 +129,7 @@ pub(crate) fn section_tab_row(
     favicon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     selected: bool,
     show_selection_background: bool,
+    settings_tab: bool,
     theme: visual::SpaceTheme,
     indent: f32,
     cx: &mut Context<Anarc>,
@@ -178,7 +179,11 @@ pub(crate) fn section_tab_row(
                         ))
                     })
                 })
-                .child(tab_list::favicon(favicon))
+                .child(if settings_tab {
+                    settings_tab_icon()
+                } else {
+                    tab_list::favicon(favicon)
+                })
                 .child(
                     div()
                         .flex_1()
@@ -295,12 +300,14 @@ pub(crate) fn section_tab_row(
 /// content — no title, no close icon. A lone tab fills the whole row; two or
 /// three share it as equal-width boxes, and further tabs wrap to new rows.
 /// Dropping another tab on a box joins it to this section.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn kept_tab_box(
     tab_id: String,
     title: String,
     favicon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     selected: bool,
     expand: bool,
+    settings_tab: bool,
     theme: visual::SpaceTheme,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
@@ -349,7 +356,11 @@ pub(crate) fn kept_tab_box(
             visual::translucent_surface(tile, 0x30)
         })
         .hover(|el| el.bg(visual::translucent_surface(tile_hover, 0x50)))
-        .child(tab_list::favorite_favicon(favicon.clone()))
+        .child(if settings_tab {
+            settings_tab_icon()
+        } else {
+            tab_list::favorite_favicon(favicon.clone())
+        })
         // Dropping on the tile body inserts *after* it, so the hovered tile
         // slides left to make room for the incoming tab. Only the narrow left
         // edge inserts before it.
@@ -558,4 +569,16 @@ pub(crate) fn kept_drop_slot(
                 slot.w(relative(slot_fraction * progress)).opacity(progress)
             },
         )
+}
+
+/// Settings keeps its native identity wherever a sidebar tab is displayed.
+pub(crate) fn settings_tab_icon() -> gpui_kit::AnyElement {
+    div()
+        .size(px(visual::SIDEBAR_ROW_ICON_SIZE))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::new(IconName::Settings).size(px(14.0 * UI_SCALE)))
+        .into_any_element()
 }

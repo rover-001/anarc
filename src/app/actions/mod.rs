@@ -15,6 +15,27 @@ pub(in crate::app) use navigation::single_line_paste;
 use super::*;
 use crate::app::state::OverlayTransition;
 
+pub(super) fn migrate_existing_agent_default(
+    config: &mut crate::plugin::PluginConfig,
+    existing_install: bool,
+) -> bool {
+    if !existing_install
+        || config
+            .plugins
+            .get("anarc.agent")
+            .and_then(|entry| entry.enabled)
+            .is_some()
+    {
+        return false;
+    }
+    config
+        .plugins
+        .entry("anarc.agent".to_owned())
+        .or_default()
+        .enabled = Some(true);
+    true
+}
+
 /// Kept tabs remember the page they were pinned on independently of where the
 /// user navigates later. Legacy tabs predate that field, so their current URL
 /// is adopted once as the pinned destination.
@@ -88,8 +109,18 @@ impl Anarc {
     }
 
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_privacy(window, cx, false)
+    }
+
+    pub(crate) fn new_private(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_privacy(window, cx, true)
+    }
+
+    fn new_with_privacy(window: &mut Window, cx: &mut Context<Self>, private_window: bool) -> Self {
+        let prior_state = if private_window { None } else { persist::load_state() };
+        let existing_install = prior_state.is_some();
         let (mut spaces, active_space, sidebar_width, sidebar_collapsed) =
-            if let Some(mut saved) = persist::load_state() {
+            if let Some(mut saved) = prior_state {
                 if !saved.spaces.is_empty() {
                     for space in &mut saved.spaces {
                         if !SPACE_ICONS.contains(&space.icon.as_str()) {
@@ -118,6 +149,12 @@ impl Anarc {
                 (spaces, active, 240.0 * UI_SCALE, false)
             };
 
+        if private_window {
+            let space = &mut spaces[0];
+            let tab = &mut space.tabs[0];
+            tab.incognito = true;
+            tab.title = "Private tab".into();
+        }
         make_tab_ids_unique(&mut spaces);
         for space in &mut spaces {
             for tab in &mut space.tabs {
@@ -171,13 +208,28 @@ impl Anarc {
             }
         }
 
-        let plugin_config = match crate::plugin::PluginConfig::load() {
-            Ok(config) => config,
+        let (mut plugin_config, plugin_config_valid) = match crate::plugin::PluginConfig::load() {
+            Ok(config) => (config, true),
             Err(error) => {
                 eprintln!("Failed to load plugin configuration: {error}");
-                crate::plugin::PluginConfig::default()
+                (crate::plugin::PluginConfig::default(), false)
             }
         };
+        // Older installations had the built-in agent enabled implicitly. Record
+        // that effective choice once so changing the new-install default does
+        // not unexpectedly revoke access for an existing profile.
+        if plugin_config_valid
+            && migrate_existing_agent_default(&mut plugin_config, existing_install)
+        {
+            if let Err(error) = plugin_config.save() {
+                eprintln!("Could not preserve existing agent setting: {error}");
+            }
+        }
+        // Private windows never expose their tabs to the local agent listener.
+        // This override is in memory only; the normal profile setting is untouched.
+        if private_window {
+            plugin_config.plugins.entry("anarc.agent".into()).or_default().enabled = Some(false);
+        }
         let safe_mode = std::env::args().any(|argument| argument == "--safe-mode");
         let panel_registry = crate::plugin::new_panel_registry();
         let mut plugins = crate::plugin::PluginHost::new(plugin_config);
@@ -226,7 +278,9 @@ impl Anarc {
                 .submit_address(space, query, preferences.search_engine);
         }
 
-        persist::save_state(&spaces, &active_space, sidebar_width, sidebar_collapsed);
+        if !private_window {
+            persist::save_state(&spaces, &active_space, sidebar_width, sidebar_collapsed);
+        }
 
         let address = cx.new(|cx| {
             let input =
@@ -244,6 +298,10 @@ impl Anarc {
         let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in page"));
         let command_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("Search tabs, history, and actions"));
+        let settings_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
+        let new_tab_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search or type a URL"));
         let command_palette_scroll = gpui_kit::UniformListScrollHandle::new();
         let sidebar_scroll = gpui_kit::ScrollHandle::new();
         let root_entity = cx.weak_entity();
@@ -294,6 +352,26 @@ impl Anarc {
                     cx.notify();
                 }
             });
+        let settings_search_subscription =
+            cx.subscribe(&settings_search, |this: &mut Anarc, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let query = this.settings_search.read(cx).value().to_ascii_lowercase();
+                    if let Some(section) = SettingsSection::ALL
+                        .into_iter()
+                        .find(|section| section.matches_search(&query))
+                    {
+                        this.set_settings_section(section);
+                    }
+                }
+                cx.notify();
+            });
+        let new_tab_search_subscription =
+            cx.subscribe(&new_tab_search, |this: &mut Anarc, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.submit_new_tab_search(None, cx);
+                    cx.notify();
+                }
+            });
 
         let mut engine = crate::engine::Engine::new();
         engine.set_panel_registry(panel_registry.clone());
@@ -338,6 +416,10 @@ impl Anarc {
             reset_address_for_tab_change: false,
             find_input,
             command_input,
+            settings_search,
+            new_tab_search,
+            new_tab_ask_mode: false,
+            new_tab_section_tab: super::state::NewTabSectionTab::Favorites,
             command_palette_scroll,
             sidebar_scroll,
             browser_focus_handle,
@@ -352,6 +434,8 @@ impl Anarc {
             split_resizing_horizontal: false,
             _address_subscription: address_subscription,
             _command_subscription: command_subscription,
+            _settings_search_subscription: settings_search_subscription,
+            _new_tab_search_subscription: new_tab_search_subscription,
             show_find: false,
             show_command_palette: false,
             selected_command: 0,
@@ -361,7 +445,7 @@ impl Anarc {
             suggestion_closing: None,
             suggestion_animation_serial: 0,
             selected_suggestion: None,
-            recent_searches: history::load_recent_searches(),
+            recent_searches: if private_window { Vec::new() } else { history::load_recent_searches() },
             zoom_levels: plugins
                 .service(crate::plugin::SETTINGS)
                 .expect("core settings service is mounted")
@@ -369,6 +453,7 @@ impl Anarc {
             #[cfg(not(test))]
             active_zoom_target: None,
             show_suggestions: false,
+            private_window,
             engine,
             space_modal: None,
             space_context_menu: None,
@@ -445,19 +530,35 @@ impl Anarc {
             crate::plugin::EventMode::Parallel,
             crate::plugin::EventPayload::Empty,
         );
-        let initial_theme = crate::ui::visual::theme_for_space(app.active_space());
+        let initial_theme = if private_window {
+            crate::ui::visual::private_window_theme()
+        } else {
+            crate::ui::visual::theme_for_space(app.active_space())
+        };
         crate::ui::visual::update_theme_caret(initial_theme, cx);
         // On Windows the daemon is a Python process that binds a local port;
         // auto-starting it makes the firewall prompt for python.exe on every
         // launch. Start it only when the user actually opens Live Share.
-        if !cfg!(windows) {
+        if !private_window && !cfg!(windows) {
             ensure_live_share_daemon_running();
         }
         app.focus_browser(window, cx);
         app
     }
     pub(crate) fn close_app_page(&mut self) {
-        self.app_page = None;
+        if self.app_page.take().is_none()
+            && self
+                .active_space()
+                .tabs
+                .iter()
+                .find(|tab| tab.id == self.active_tab_id())
+                .is_some_and(|tab| SettingsSection::from_settings_url(&tab.url).is_some())
+        {
+            self.close_active_tab();
+        }
+    }
+    pub(crate) fn open_downloads_page(&mut self) {
+        self.app_page = Some(AppPage::Downloads);
     }
     pub(crate) fn open_web_context_menu(
         &mut self,
@@ -484,6 +585,17 @@ impl Anarc {
     }
     pub(crate) fn set_settings_section(&mut self, section: SettingsSection) {
         self.settings_section = section;
+        let active_id = self.active_tab_id().to_owned();
+        if let Some(tab) = self
+            .active_space_mut()
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == active_id)
+            && SettingsSection::from_settings_url(&tab.url).is_some()
+        {
+            tab.url = format!("anarc://settings/{}", section.slug());
+            self.save_state();
+        }
     }
     pub(crate) fn set_sidebar_mode(
         &mut self,
@@ -702,10 +814,7 @@ impl Anarc {
             return Some(tab);
         }
         let active_id = self.active_space().active.as_deref()?;
-        self.active_space()
-            .tabs
-            .iter()
-            .find(|t| t.id == active_id)
+        self.active_space().tabs.iter().find(|t| t.id == active_id)
     }
 
     pub(crate) fn displayed_tab_id(&self) -> &str {
@@ -734,7 +843,7 @@ impl Anarc {
         self.spaces
             .iter()
             .flat_map(|space| space.tabs.iter())
-            .any(|tab| tab.id == tab_id && tab.incognito)
+            .any(|tab| tab.id == tab_id && (tab.incognito || self.private_window))
     }
     pub(crate) fn process_agent_requests(&mut self) {
         let requests = self.engine.take_agent_requests();
@@ -745,6 +854,7 @@ impl Anarc {
     pub(crate) fn save_state(&self) {
         #[cfg(not(test))]
         {
+            if self.private_window { return; }
             let mut spaces_to_save = self.spaces.clone();
             if let Some(loaded) = persist::load_state() {
                 for s in &mut spaces_to_save {

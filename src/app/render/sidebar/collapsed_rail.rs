@@ -52,8 +52,14 @@ impl Anarc {
 
             for (id, _, favicon) in kept_tabs {
                 let selected = active_tab_id == Some(id.as_str());
-                scroll_body =
-                    scroll_body.child(collapsed_tab_row(id, favicon, selected, theme, cx));
+                scroll_body = scroll_body.child(collapsed_tab_row(
+                    self.is_settings_sidebar_tab(&id),
+                    id,
+                    favicon,
+                    selected,
+                    theme,
+                    cx,
+                ));
             }
             if has_kept && has_normal {
                 scroll_body = scroll_body.child(
@@ -68,8 +74,14 @@ impl Anarc {
             }
             for (id, _, favicon) in normal_tabs {
                 let selected = active_tab_id == Some(id.as_str());
-                scroll_body =
-                    scroll_body.child(collapsed_tab_row(id, favicon, selected, theme, cx));
+                scroll_body = scroll_body.child(collapsed_tab_row(
+                    self.is_settings_sidebar_tab(&id),
+                    id,
+                    favicon,
+                    selected,
+                    theme,
+                    cx,
+                ));
             }
             scroll_body = scroll_body.child(
                 div()
@@ -114,6 +126,7 @@ impl Anarc {
 }
 
 fn collapsed_tab_row(
+    settings_tab: bool,
     id: String,
     favicon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     selected: bool,
@@ -140,7 +153,11 @@ fn collapsed_tab_row(
                 0x40,
             ))
         })
-        .child(tab_list::favicon(favicon))
+        .child(if settings_tab {
+            crate::ui::sidebar::rows::settings_tab_icon()
+        } else {
+            tab_list::favicon(favicon)
+        })
         .on_click(cx.listener(move |this, _, window, cx| {
             this.activate_tab_in_active_space(&id);
             this.focus_browser(window, cx);

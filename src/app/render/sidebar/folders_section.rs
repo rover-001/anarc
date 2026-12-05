@@ -76,7 +76,7 @@ impl Anarc {
                     members,
                     active_tab_id,
                     self.added_tab.as_ref(),
-                    active_space.id.as_str(),
+                    active_space,
                     theme,
                     cx,
                 );
@@ -88,7 +88,7 @@ impl Anarc {
                     members,
                     active_tab_id,
                     self.added_tab.as_ref(),
-                    active_space.id.as_str(),
+                    active_space,
                     theme,
                     cx,
                 ));
@@ -109,11 +109,8 @@ impl Anarc {
         if let Some(agent_space) = self.agent_space()
             && !agent_space.tabs.is_empty()
         {
-            folders_section = folders_section.child(self.render_agent_space_card(
-                agent_space,
-                theme,
-                cx,
-            ));
+            folders_section =
+                folders_section.child(self.render_agent_space_card(agent_space, theme, cx));
         }
 
         folders_section
@@ -246,10 +243,7 @@ impl Anarc {
                         .cursor_pointer()
                         .group(row_group)
                         .when(is_watching, |row| {
-                            row.bg(crate::ui::visual::translucent_surface(
-                                theme.surface,
-                                0x2a,
-                            ))
+                            row.bg(crate::ui::visual::translucent_surface(theme.surface, 0x2a))
                         })
                         .when(!is_watching, |row| {
                             row.hover(|row| {
@@ -267,16 +261,16 @@ impl Anarc {
                             this.watch_agent_tab(&watch_id);
                             cx.notify();
                         }))
-                        .child(tab_list::favicon(favicon))
+                        .child(if SettingsSection::from_settings_url(&tab.url).is_some() {
+                            crate::ui::sidebar::rows::settings_tab_icon()
+                        } else {
+                            tab_list::favicon(favicon)
+                        })
                         .child(
                             div()
                                 .flex_1()
                                 .text_xs()
-                                .text_color(rgb(if is_watching {
-                                    theme.text
-                                } else {
-                                    theme.muted
-                                }))
+                                .text_color(rgb(if is_watching { theme.text } else { theme.muted }))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
@@ -311,18 +305,20 @@ impl Anarc {
                         ),
                 );
             }
-            card = card.child(body.with_spring(
-                "agent-space-body-reveal",
-                SpringAnimation::new(ui::motion::toggle().config())
-                    .to(if expanded { 1.0 } else { 0.0 })
-                    .with_epsilon(0.01),
-                move |el, progress| {
-                    let progress = ui::motion::clamp_percentage(progress);
-                    el.h(px(target_h * progress))
-                        .pt(px(6.0 * UI_SCALE * progress))
-                        .opacity(progress)
-                },
-            ));
+            card = card.child(
+                body.with_spring(
+                    "agent-space-body-reveal",
+                    SpringAnimation::new(ui::motion::toggle().config())
+                        .to(if expanded { 1.0 } else { 0.0 })
+                        .with_epsilon(0.01),
+                    move |el, progress| {
+                        let progress = ui::motion::clamp_percentage(progress);
+                        el.h(px(target_h * progress))
+                            .pt(px(6.0 * UI_SCALE * progress))
+                            .opacity(progress)
+                    },
+                ),
+            );
         }
 
         card
@@ -334,7 +330,7 @@ fn render_space_card(
     members: Vec<SidebarTab>,
     active_tab_id: Option<&str>,
     added_tab: Option<&(String, String, Instant)>,
-    active_space_id: &str,
+    active_space: &Space,
     theme: visual::SpaceTheme,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
@@ -466,10 +462,12 @@ fn render_space_card(
                                         let viewport = window.viewport_size();
                                         let width = 180.0 * UI_SCALE;
                                         let height = 150.0 * UI_SCALE;
-                                        let x = f32::from(event.position().x)
-                                            .min((f32::from(viewport.width) - width - 8.0).max(8.0));
-                                        let y = f32::from(event.position().y)
-                                            .min((f32::from(viewport.height) - height - 8.0).max(8.0));
+                                        let x = f32::from(event.position().x).min(
+                                            (f32::from(viewport.width) - width - 8.0).max(8.0),
+                                        );
+                                        let y = f32::from(event.position().y).min(
+                                            (f32::from(viewport.height) - height - 8.0).max(8.0),
+                                        );
                                         this.folder_context_menu = Some(FolderContextMenu {
                                             folder_id: menu_folder_id.clone(),
                                             x,
@@ -631,8 +629,8 @@ fn render_space_card(
 
     if !members.is_empty() {
         let count = members.len();
-        let target_h = count as f32 * (26.0 * UI_SCALE)
-            + count.saturating_sub(1) as f32 * (3.0 * UI_SCALE);
+        let target_h =
+            count as f32 * (26.0 * UI_SCALE) + count.saturating_sub(1) as f32 * (3.0 * UI_SCALE);
         let mut members_list = div()
             .id(format!("folder-tree-{folder_id}"))
             .w_full()
@@ -642,7 +640,7 @@ fn render_space_card(
             .gap(px(3.0 * UI_SCALE));
         for (id, title, favicon) in &members {
             let is_new = added_tab.is_some_and(|(s, tid, started)| {
-                s == active_space_id
+                s == &active_space.id
                     && tid == id
                     && started.elapsed() < ui::motion::row_enter().duration()
             });
@@ -652,41 +650,41 @@ fn render_space_card(
                 favicon.clone(),
                 active_tab_id == Some(id.as_str()),
                 true,
+                active_space.tabs.iter().any(|tab| {
+                    tab.id == *id && SettingsSection::from_settings_url(&tab.url).is_some()
+                }),
                 theme,
                 5.0 * UI_SCALE,
                 cx,
             );
             if is_new {
-                members_list = members_list.child(
-                    div()
-                        .w_full()
-                        .overflow_hidden()
-                        .child(row)
-                        .with_spring(
-                            format!("folder-tab-enter-{id}"),
-                            ui::motion::row_enter().enter(),
-                            |el, progress| {
-                                let progress = ui::motion::clamp_percentage(progress);
-                                el.h(px(26.0 * UI_SCALE * progress)).opacity(progress)
-                            },
-                        ),
-                );
+                members_list =
+                    members_list.child(div().w_full().overflow_hidden().child(row).with_spring(
+                        format!("folder-tab-enter-{id}"),
+                        ui::motion::row_enter().enter(),
+                        |el, progress| {
+                            let progress = ui::motion::clamp_percentage(progress);
+                            el.h(px(26.0 * UI_SCALE * progress)).opacity(progress)
+                        },
+                    ));
             } else {
                 members_list = members_list.child(row);
             }
         }
-        card = card.child(members_list.with_spring(
-            format!("folder-tree-reveal-{folder_id}"),
-            SpringAnimation::new(ui::motion::toggle().config())
-                .to(if expanded { 1.0 } else { 0.0 })
-                .with_epsilon(0.01),
-            move |el, progress| {
-                let progress = ui::motion::clamp_percentage(progress);
-                el.h(px(target_h * progress))
-                    .pt(px(6.0 * UI_SCALE * progress))
-                    .opacity(progress)
-            },
-        ));
+        card = card.child(
+            members_list.with_spring(
+                format!("folder-tree-reveal-{folder_id}"),
+                SpringAnimation::new(ui::motion::toggle().config())
+                    .to(if expanded { 1.0 } else { 0.0 })
+                    .with_epsilon(0.01),
+                move |el, progress| {
+                    let progress = ui::motion::clamp_percentage(progress);
+                    el.h(px(target_h * progress))
+                        .pt(px(6.0 * UI_SCALE * progress))
+                        .opacity(progress)
+                },
+            ),
+        );
     }
 
     card

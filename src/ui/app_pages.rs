@@ -1,8 +1,12 @@
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use std::collections::HashSet;
 
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
     AnimationExt as _, Context, FontWeight, StatefulInteractiveElement, assets::IconName,
-    component::Icon, div, prelude::*, px, rgb,
+    component::Icon, div, prelude::*, px, rems, rgb,
 };
 
 use crate::app::SettingsSection;
@@ -22,6 +26,7 @@ pub fn render(
     vulkan_angle: bool,
     has_web_site: bool,
     settings_section: SettingsSection,
+    settings_search: gpui_kit::Entity<InputState>,
     search_engine: SearchEngine,
     sidebar_mode: SidebarMode,
     active_space_color: u32,
@@ -32,12 +37,8 @@ pub fn render(
     settings_content_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
-    let (title, icon) = match page {
-        AppPage::Settings => ("Settings", IconName::Settings),
-        AppPage::Downloads => ("Downloads", IconName::Download),
-    };
-    let content = match page {
-        AppPage::Settings => settings_content(
+    if page == AppPage::Settings {
+        return settings_content(
             theme,
             page_zoom,
             ad_blocker_enabled,
@@ -45,6 +46,7 @@ pub fn render(
             vulkan_angle,
             has_web_site,
             settings_section,
+            settings_search,
             search_engine,
             sidebar_mode,
             active_space_color,
@@ -54,9 +56,11 @@ pub fn render(
             expanded_plugins,
             settings_content_width,
             cx,
-        ),
-        AppPage::Downloads => downloads_content(downloads, theme),
-    };
+        );
+    }
+
+    let (title, icon) = ("Downloads", IconName::Download);
+    let content = downloads_content(downloads, theme);
 
     div()
         .id("app-page")
@@ -143,6 +147,7 @@ fn settings_content(
     vulkan_angle: bool,
     has_web_site: bool,
     selected_section: SettingsSection,
+    settings_search: gpui_kit::Entity<InputState>,
     search_engine: SearchEngine,
     sidebar_mode: SidebarMode,
     _active_space_color: u32,
@@ -153,203 +158,153 @@ fn settings_content(
     settings_content_width: f32,
     cx: &mut Context<Anarc>,
 ) -> gpui_kit::AnyElement {
-    let tabs = div()
-        .w(px(180.0 * UI_SCALE))
+    let query = settings_search.read(cx).value().trim().to_ascii_lowercase();
+    let nav_groups: &[(&str, &[(SettingsSection, &str, IconName)])] = &[
+        ("Personal", &[
+            (SettingsSection::General, "General", IconName::Settings),
+            (SettingsSection::Appearance, "Appearance", IconName::Palette),
+        ]),
+        ("Browser", &[
+            (SettingsSection::Spaces, "Spaces & Tabs", IconName::Folder),
+            (SettingsSection::Search, "Search & Commands", IconName::Search),
+            (SettingsSection::Shortcuts, "Shortcuts", IconName::Zap),
+            (SettingsSection::Downloads, "Downloads", IconName::Download),
+            (SettingsSection::Performance, "Performance", IconName::Settings),
+        ]),
+        ("Intelligence", &[
+            (SettingsSection::Agents, "AI & Agents", IconName::Sparkles),
+            (SettingsSection::Plugins, "Plugins & MCPs", IconName::Puzzle),
+        ]),
+        ("Security & Data", &[
+            (SettingsSection::Privacy, "Privacy & Security", IconName::Shield),
+            (SettingsSection::Data, "Data Management", IconName::Folder),
+        ]),
+        ("System", &[
+            (SettingsSection::Advanced, "Advanced", IconName::Settings),
+            (SettingsSection::About, "About Anarc", IconName::Info),
+        ]),
+    ];
+    let mut nav_list = div().flex().flex_col().gap_0p5();
+    if !query.is_empty()
+        && !SettingsSection::ALL
+            .iter()
+            .any(|section| section.matches_search(&query))
+    {
+        nav_list = nav_list.child(
+            div()
+                .px_2p5()
+                .py_3()
+                .text_xs()
+                .text_color(rgb(theme.muted))
+                .child("No matching settings"),
+        );
+    }
+    for (group, items) in nav_groups {
+        if !items
+            .iter()
+            .any(|(section, _, _)| section.matches_search(&query))
+        {
+            continue;
+        }
+        nav_list = nav_list.child(
+            div()
+                .px_2p5()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(visual::SETTINGS_MUTED))
+                .child(*group),
+        );
+        for (section, label, icon) in *items {
+            let section = *section;
+            if !section.matches_search(&query) {
+                continue;
+            }
+            nav_list = nav_list.child(settings_tab(
+                label,
+                *icon,
+                section,
+                selected_section,
+                theme,
+                cx.listener(move |this, _, _, cx| {
+                    this.set_settings_section(section);
+                    cx.notify();
+                }),
+            ));
+        }
+    }
+    let sidebar = div()
+        .w(rems(visual::SETTINGS_NAV_WIDTH_REM))
+        .h_full()
         .flex_shrink_0()
+        .bg(rgb(visual::SETTINGS_SIDEBAR_BG))
+        .rounded_tl(px(16.0))
+        .overflow_hidden()
         .flex()
         .flex_col()
-        .gap_1()
-        .child(settings_tab(
-            "General",
-            SettingsSection::General,
-            selected_section,
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.set_settings_section(SettingsSection::General);
-                cx.notify();
-            }),
-        ))
-        .child(settings_tab(
-            "Appearance",
-            SettingsSection::Appearance,
-            selected_section,
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.set_settings_section(SettingsSection::Appearance);
-                cx.notify();
-            }),
-        ))
-        .child(settings_tab(
-            "Shortcuts",
-            SettingsSection::Shortcuts,
-            selected_section,
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.set_settings_section(SettingsSection::Shortcuts);
-                cx.notify();
-            }),
-        ))
-        .child(settings_tab(
-            "Plugins",
-            SettingsSection::Plugins,
-            selected_section,
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.set_settings_section(SettingsSection::Plugins);
-                cx.notify();
-            }),
-        ))
-        .child(settings_tab(
-            "Privacy",
-            SettingsSection::Privacy,
-            selected_section,
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.set_settings_section(SettingsSection::Privacy);
-                cx.notify();
-            }),
-        ));
+        .child(
+            div()
+                .px_2()
+                .pt(px(16.0))
+                .pb_2()
+                .child(Input::new(&settings_search)),
+        )
+        .child(
+            div()
+                .id("settings-navigation-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px_2()
+                .pb_4()
+                .child(nav_list),
+        );
 
     let content = match selected_section {
         SettingsSection::General => {
-            let clear_button = action_button(
-                "Clear history",
-                theme,
-                cx.listener(|this, _, _, cx| {
-                    this.clear_history();
-                    cx.notify();
-                }),
-            );
-            let search_choices = div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(action_button(
-                    if search_engine == SearchEngine::Google {
-                        "✓ Google"
-                    } else {
-                        "Google"
-                    },
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_search_engine(SearchEngine::Google);
-                        cx.notify();
-                    }),
-                ))
-                .child(action_button(
-                    if search_engine == SearchEngine::Bing {
-                        "✓ Bing"
-                    } else {
-                        "Bing"
-                    },
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_search_engine(SearchEngine::Bing);
-                        cx.notify();
-                    }),
-                ))
-                .child(action_button(
-                    if search_engine == SearchEngine::DuckDuckGo {
-                        "✓ DuckDuckGo"
-                    } else {
-                        "DuckDuckGo"
-                    },
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_search_engine(SearchEngine::DuckDuckGo);
-                        cx.notify();
-                    }),
-                ));
-            let shield_control = crate::ui::plugin_manager::toggle_switch(
-                "settings-ad-blocker".to_owned(),
-                ad_blocker_enabled,
-                theme,
-                cx.listener(|this, _, _, cx| {
-                    let enabled = !this.engine.ad_blocker_enabled();
-                    this.set_ad_blocker_enabled(enabled);
-                    cx.notify();
-                }),
-            );
-            let protection_text = if ad_blocker_enabled {
-                "On for every site"
-            } else {
-                "Off"
-            };
-            let uncapped_control = crate::ui::plugin_manager::toggle_switch(
-                "settings-uncapped-fps".to_owned(),
-                uncapped_fps,
-                theme,
-                {
-                    let next = !uncapped_fps;
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_uncapped_fps(next);
-                        cx.notify();
-                    })
-                },
-            );
-            let fps_text = if uncapped_fps {
-                "Uncapped after restart"
-            } else {
-                "Matches your screen refresh rate"
-            };
-            let vulkan_control = crate::ui::plugin_manager::toggle_switch(
-                "settings-vulkan-angle".to_owned(),
-                vulkan_angle,
-                theme,
-                {
-                    let next = !vulkan_angle;
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_vulkan_angle(next);
-                        cx.notify();
-                    })
-                },
-            );
-            let vulkan_text = if vulkan_angle {
-                "Vulkan ANGLE enabled after restart"
-            } else if crate::engine::has_nvidia_gpu() {
-                "Auto-enabled on NVIDIA GPU"
-            } else {
-                "Off by default on non-NVIDIA GPUs (restart required)"
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(setting_card(
-                    "Search",
-                    "Default engine",
-                    "Used for address-bar searches.",
-                    search_choices,
-                    theme,
-                ))
-                .child(setting_card(
-                    "Privacy",
-                    "Ad & tracker shield",
-                    protection_text,
-                    shield_control,
-                    theme,
-                ))
-                .child(setting_card(
-                    "Performance",
-                    "Uncapped frame rate",
-                    fps_text,
-                    uncapped_control,
-                    theme,
-                ))
-                .child(setting_card(
-                    "Graphics",
-                    "Vulkan ANGLE backend",
-                    vulkan_text,
-                    vulkan_control,
-                    theme,
-                ))
-                .child(setting_card(
-                    "Browsing data",
-                    "History & suggestions",
-                    "Clear visited pages and saved searches.",
-                    clear_button,
-                    theme,
-                ))
+            let owner = cx.entity();
+            let search_choices = Button::new("settings-search-engine").outline()
+                .label(match search_engine { SearchEngine::Google => "Google ⌄", SearchEngine::Bing => "Bing ⌄", SearchEngine::DuckDuckGo => "DuckDuckGo ⌄" })
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (engine, label) in [(SearchEngine::Google, "Google"), (SearchEngine::Bing, "Bing"), (SearchEngine::DuckDuckGo, "DuckDuckGo")] {
+                        let owner = owner.clone();
+                        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, app| {
+                            app.update_entity(&owner, |this, cx| { this.set_search_engine(engine); cx.notify(); });
+                        }));
+                    }
+                    menu
+                });
+            let shield = crate::ui::plugin_manager::toggle_switch("settings-ad-blocker".to_owned(), ad_blocker_enabled, theme,
+                cx.listener(|this, _, _, cx| { let next = !this.engine.ad_blocker_enabled(); this.set_ad_blocker_enabled(next); cx.notify(); }));
+            let history = action_button("Clear history", theme, cx.listener(|this, _, _, cx| { this.clear_history(); cx.notify(); }));
+            let zoom = div().flex().items_center().gap_2()
+                .child(action_button("−", theme, cx.listener(|this, _, _, cx| { this.change_zoom(-0.1); cx.notify(); })))
+                .child(div().w(px(54.0)).text_sm().text_center().child(format!("{:.0}%", page_zoom * 100.0)))
+                .child(action_button("+", theme, cx.listener(|this, _, _, cx| { this.change_zoom(0.1); cx.notify(); })))
+                .child(action_button("Reset", theme, cx.listener(|this, _, _, cx| { this.change_zoom(0.0); cx.notify(); })));
+            div().flex().flex_col().gap_6()
+                .child(div().w_full().h(rems(4.0)).px_4().rounded_xl()
+                    .bg(rgb(visual::SETTINGS_BANNER_BG)).flex().items_center()
+                    .text_sm().font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(visual::SETTINGS_BANNER_TEXT))
+                    .child("Anarc keeps your browsing on this device"))
+                .child(div().w_full().h(rems(4.5)).px_3().rounded_xl()
+                    .bg(rgb(visual::SETTINGS_CARD_BG)).flex().items_center().gap_3()
+                    .child(div().size(rems(3.0)).rounded_lg().bg(rgb(visual::SETTINGS_SELECTED_BG))
+                        .flex().items_center().justify_center().child(Icon::new(IconName::Settings)))
+                    .child(div().flex().flex_col().gap_0p5()
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Local browser profile"))
+                        .child(div().text_xs().text_color(rgb(visual::SETTINGS_MUTED))
+                            .child("Your spaces and preferences are stored locally."))))
+                .child(settings_group("Preferences", vec![
+                    setting_row("Default search engine", "Used for searches from the address bar.", search_choices, theme),
+                    setting_row("Default page zoom", "Used for new websites until you set a site-specific zoom.", zoom, theme),
+                ], theme))
+                .child(settings_group("Browsing", vec![
+                    setting_row("Ad & tracker shield", if ad_blocker_enabled { "Protection is on for every site." } else { "Protection is off." }, shield, theme),
+                    setting_row("History & suggestions", "Clear visited pages and saved searches.", history, theme),
+                ], theme))
                 .into_any_element()
         }
         SettingsSection::Appearance => {
@@ -395,28 +350,10 @@ fn settings_content(
                     this.open_theme_editor(event.position(), false, window, cx);
                 }),
             );
-            let theme_card = setting_card(
-                "Theme",
-                "Workspace accent",
-                "Accent color for this workspace.",
-                color_controls,
-                theme,
-            );
-            let zoom_card = setting_card(
-                "Page zoom",
-                if has_web_site {
-                    "Current website"
-                } else {
-                    "New websites"
-                },
-                "Adjust in 10% steps.",
-                zoom_controls,
-                theme,
-            );
             let sidebar_choices = div()
                 .flex()
                 .flex_wrap()
-                .gap_2()
+                .gap_1p5()
                 .child(action_button(
                     if sidebar_mode == SidebarMode::Hidden {
                         "✓ Hide"
@@ -443,9 +380,9 @@ fn settings_content(
                 ))
                 .child(action_button(
                     if sidebar_mode == SidebarMode::Hover {
-                        "✓ Reveal on hover"
+                        "✓ Hover"
                     } else {
-                        "Reveal on hover"
+                        "Hover"
                     },
                     theme,
                     cx.listener(|this, _, window, cx| {
@@ -453,21 +390,91 @@ fn settings_content(
                         cx.notify();
                     }),
                 ));
-            let sidebar_card = setting_card(
-                "Sidebar",
-                "Collapsed appearance",
-                "Hidden, tab icons, or reveal on hover.",
-                sidebar_choices,
-                theme,
-            );
             div()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .child(theme_card)
-                .child(zoom_card)
-                .child(sidebar_card)
+                .gap_5()
+                .child(settings_group(
+                    "Workspace & Layout",
+                    vec![
+                        setting_row(
+                            "Workspace accent",
+                            "Accent color for this workspace.",
+                            color_controls,
+                            theme,
+                        ),
+                        setting_row(
+                            if has_web_site {
+                                "Page zoom (current site)"
+                            } else {
+                                "Default page zoom"
+                            },
+                            "Adjust in 10% steps.",
+                            zoom_controls,
+                            theme,
+                        ),
+                        setting_row(
+                            "Sidebar appearance",
+                            "Hidden, tab icons, or reveal on hover.",
+                            sidebar_choices,
+                            theme,
+                        ),
+                    ],
+                    theme,
+                ))
                 .into_any_element()
+        }
+        SettingsSection::Spaces => div()
+            .flex().flex_col().gap_5()
+            .child(settings_group("Spaces", vec![
+                setting_row("Manage spaces", "Create, rename, recolor, reorder, and delete spaces from the browser sidebar.",
+                    action_button("Create space", theme, cx.listener(|this, _, window, cx| {
+                        this.open_create_space_modal(window, cx);
+                        cx.notify();
+                    })), theme),
+                setting_row("Pinned tabs and favorites", "Manage pinned tabs, folders, and favorites in the space sidebar.",
+                    action_button("Open current space", theme, cx.listener(|this, _, _, cx| {
+                        this.close_app_page(); cx.notify();
+                    })), theme),
+            ], theme))
+            .into_any_element(),
+        SettingsSection::Search => {
+            let choices = div().flex().flex_wrap().gap_2()
+                .child(action_button(if search_engine == SearchEngine::Google { "✓ Google" } else { "Google" }, theme, cx.listener(|this, _, _, cx| { this.set_search_engine(SearchEngine::Google); cx.notify(); })))
+                .child(action_button(if search_engine == SearchEngine::Bing { "✓ Bing" } else { "Bing" }, theme, cx.listener(|this, _, _, cx| { this.set_search_engine(SearchEngine::Bing); cx.notify(); })))
+                .child(action_button(if search_engine == SearchEngine::DuckDuckGo { "✓ DuckDuckGo" } else { "DuckDuckGo" }, theme, cx.listener(|this, _, _, cx| { this.set_search_engine(SearchEngine::DuckDuckGo); cx.notify(); })));
+            div().child(settings_group("Address bar search", vec![
+                setting_row("Default search engine", "Used for searches entered in the address bar.", choices, theme),
+            ], theme)).into_any_element()
+        }
+        SettingsSection::Downloads => div().child(settings_group("Download manager", vec![
+            setting_row("Downloads", "View active and completed downloads, and open saved files.",
+                action_button("Open downloads", theme, cx.listener(|this, _, _, cx| {
+                    this.open_downloads_page(); cx.notify();
+                })), theme),
+        ], theme)).into_any_element(),
+        SettingsSection::Performance => {
+            let fps = crate::ui::plugin_manager::toggle_switch("settings-uncapped-fps".to_owned(), uncapped_fps, theme,
+                cx.listener(move |this, _, _, cx| { this.set_uncapped_fps(!uncapped_fps); cx.notify(); }));
+            let vulkan = crate::ui::plugin_manager::toggle_switch("settings-vulkan-angle".to_owned(), vulkan_angle, theme,
+                cx.listener(move |this, _, _, cx| { this.set_vulkan_angle(!vulkan_angle); cx.notify(); }));
+            div().child(settings_group("Graphics", vec![
+                setting_row("Uncapped frame rate", "Applies after a browser restart.", fps, theme),
+                setting_row("Vulkan ANGLE backend", "Applies after a browser restart; availability depends on the GPU.", vulkan, theme),
+            ], theme)).into_any_element()
+        }
+        SettingsSection::Agents => {
+            let agent = plugin_rows.iter().find(|row| row.descriptor.id == "anarc.agent");
+            let enabled = agent.is_some_and(|row| row.enabled);
+            let control = crate::ui::plugin_manager::toggle_switch("settings-agent-control".to_owned(), enabled, theme,
+                cx.listener(move |this, _, _, cx| {
+                    let result = this.set_plugin_enabled("anarc.agent", !enabled);
+                    this.set_plugin_action_error(result.err());
+                    cx.notify();
+                }));
+            div().child(settings_group("Local agent control", vec![
+                setting_row("Agent access", if enabled { "Local agent control is enabled." } else { "Local agent control is disabled." }, control, theme),
+            ], theme)).into_any_element()
         }
         SettingsSection::Shortcuts => div()
             .flex()
@@ -520,7 +527,7 @@ fn settings_content(
                     ("Ctrl + K", "Command palette"),
                     ("Ctrl + S", "Toggle sidebar"),
                     ("Ctrl + Shift + B", "Toggle site shield"),
-                    ("Ctrl + Shift + N", "Toggle incognito mode"),
+                    ("Ctrl + Shift + N", "New incognito window"),
                     ("Ctrl + Alt + R", "Reader mode"),
                     ("Ctrl + = / − / 0", "Zoom in / out / reset"),
                 ],
@@ -547,52 +554,184 @@ fn settings_content(
             pending_plugin_review,
             plugin_action_error,
             expanded_plugins,
-            (settings_content_width - 40.0 - 180.0 * UI_SCALE - 16.0).max(0.0),
+            (settings_content_width
+                - (visual::SETTINGS_NAV_WIDTH_REM + 4.0) * 16.0 * UI_SCALE)
+                .clamp(0.0, visual::SETTINGS_CONTENT_WIDTH_REM * 16.0 * UI_SCALE),
             cx,
         ),
-        SettingsSection::Privacy => privacy_content(theme, cx),
+        SettingsSection::Privacy => privacy_content(theme, ad_blocker_enabled, cx),
+        SettingsSection::Data => {
+            let owner = cx.entity();
+            div().child(settings_group("Browsing data", vec![
+            setting_row("Clear history", "Remove visited pages and saved searches.",
+                action_button("Clear history", theme, move |_, window, app| {
+                    let owner = owner.clone();
+                    window.open_alert_dialog(app, move |alert, _, _| {
+                        let owner = owner.clone();
+                        alert.title("Clear browsing history?")
+                            .description("Visited pages and saved searches will be removed. Downloaded files and open tabs will stay.")
+                            .confirm()
+                            .ok_text("Clear history")
+                            .ok_variant(ButtonVariant::Danger)
+                            .on_ok(move |_, _, app| {
+                                app.update_entity(&owner, |this, cx| {
+                                    this.clear_history();
+                                    cx.notify();
+                                });
+                                true
+                            })
+                    });
+                }), theme),
+            setting_row("Browser data folder", "Open the folder containing profiles, cache, and local browser data.",
+                action_button("Open folder", theme, cx.listener(|_, _, window, cx| {
+                    if let Err(error) = open_local_directory(&crate::paths::data_dir()) {
+                        window.push_notification(error, cx);
+                    }
+                })), theme),
+        ], theme)).into_any_element()
+        },
+        SettingsSection::Advanced => div().child(settings_group("Local configuration", vec![
+            setting_row("Configuration folder", "Open Anarc's local configuration and saved spaces.",
+                action_button("Open folder", theme, cx.listener(|_, _, window, cx| {
+                    if let Err(error) = open_local_directory(&crate::paths::config_dir()) {
+                        window.push_notification(error, cx);
+                    }
+                })), theme),
+        ], theme)).into_any_element(),
+        SettingsSection::Account | SettingsSection::Projects | SettingsSection::Models
+        | SettingsSection::Memory | SettingsSection::ContextAwareness | SettingsSection::Passwords
+        | SettingsSection::Routines | SettingsSection::Channels | SettingsSection::Developers
+        | SettingsSection::MiniPopup | SettingsSection::Lasso | SettingsSection::ArchivedChats => {
+            div().child(settings_group("Availability", vec![
+                setting_row("Not available yet", "This feature is not implemented in this version of Anarc.", div(), theme),
+            ], theme)).into_any_element()
+        }
+        SettingsSection::About => div().child(settings_group("Installed version", vec![
+            setting_row("Anarc", concat!("Version ", env!("CARGO_PKG_VERSION")),
+                div().text_xs().child(std::env::consts::OS), theme),
+        ], theme)).into_any_element(),
+    };
+
+    let section_title = match selected_section {
+        SettingsSection::General => "General",
+        SettingsSection::Appearance => "Appearance",
+        SettingsSection::Spaces => "Spaces & Tabs",
+        SettingsSection::Search => "Search & Commands",
+        SettingsSection::Shortcuts => "Shortcuts",
+        SettingsSection::Downloads => "Downloads",
+        SettingsSection::Performance => "Performance",
+        SettingsSection::Agents => "AI & Agents",
+        SettingsSection::Plugins => "Plugins & MCPs",
+        SettingsSection::Privacy => "Privacy & Security",
+        SettingsSection::Data => "Data Management",
+        SettingsSection::Advanced => "Advanced",
+        SettingsSection::About => "About Anarc",
+        SettingsSection::Account => "Account",
+        SettingsSection::Projects => "Projects",
+        SettingsSection::Models => "Models",
+        SettingsSection::Memory => "Memory",
+        SettingsSection::ContextAwareness => "Context Awareness",
+        SettingsSection::Passwords => "Passwords",
+        SettingsSection::Routines => "Routines",
+        SettingsSection::Channels => "Channels",
+        SettingsSection::Developers => "Developers",
+        SettingsSection::MiniPopup => "Mini popup",
+        SettingsSection::Lasso => "Lasso",
+        SettingsSection::ArchivedChats => "Archived chats",
     };
 
     div()
-        .w_full()
-        .max_w(px(900.0))
-        .p_5()
+        .id("app-page")
+        .size_full()
         .flex()
-        .flex_col()
-        .gap_4()
+        .font_family("Inter")
+        .bg(rgb(visual::SETTINGS_PAGE_BG))
+        .text_color(rgb(visual::SETTINGS_TEXT))
+        .child(sidebar)
         .child(
             div()
-                .text_sm()
-                .text_color(rgb(theme.muted))
-                .child("Browser preferences"),
-        )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .items_start()
-                .gap_4()
-                .child(tabs)
+                .id(format!("settings-tab-content-{selected_section:?}"))
+                .debug_selector(|| "settings-detail".into())
+                .bg(rgb(visual::SETTINGS_PAGE_BG))
+                .border_1()
+                .border_color(rgb(visual::SETTINGS_DIVIDER))
+                .rounded_2xl()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .px_8()
+                .pt(rems(5.0))
+                .pb_8()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .id(format!("settings-tab-content-{selected_section:?}"))
-                        .child(content)
-                        .with_spring(
-                            format!("settings-tab-spring-{selected_section:?}"),
-                            crate::ui::motion::content().enter(),
-                            |panel, progress| {
-                                let p = crate::ui::motion::clamp_percentage(progress);
-                                panel.pt(px(10.0 * UI_SCALE * (1.0 - p))).opacity(p)
-                            },
-                        ),
+                        .id("settings-content-column")
+                        .debug_selector(|| "settings-content-column".into())
+                        .w_full()
+                        .max_w(rems(visual::SETTINGS_CONTENT_WIDTH_REM))
+                        .mx_auto()
+                        .flex()
+                        .flex_col()
+                        .gap_6()
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .px_4()
+                                        .text_2xl()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(visual::SETTINGS_TEXT))
+                                        .child(section_title),
+                                )
+                                .child(
+                                    div()
+                                        .id("close-app-page")
+                                        .size(px(28.0 * UI_SCALE))
+                                        .rounded_lg()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_color(rgb(theme.muted))
+                                        .cursor_pointer()
+                                        .active(|style| style.opacity(0.88))
+                                        .hover(move |style| {
+                                            style
+                                                .bg(visual::translucent_surface(
+                                                    theme.surface_hover,
+                                                    0x40,
+                                                ))
+                                                .text_color(rgb(theme.text))
+                                        })
+                                        .child(Icon::new(IconName::X))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.close_app_page();
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(content),
+                )
+                .with_spring(
+                    format!("settings-tab-spring-{selected_section:?}"),
+                    crate::ui::motion::content().enter(),
+                    |panel, progress| {
+                        let p = crate::ui::motion::clamp_percentage(progress);
+                        panel.opacity(p)
+                    },
                 ),
         )
         .into_any_element()
 }
 
-fn privacy_content(theme: SpaceTheme, cx: &mut Context<Anarc>) -> gpui_kit::AnyElement {
+fn privacy_content(
+    theme: SpaceTheme,
+    ad_blocker_enabled: bool,
+    cx: &mut Context<Anarc>,
+) -> gpui_kit::AnyElement {
     use anarc_telemetry::config::ConsentState;
 
     let consent = crate::settings::telemetry_consent();
@@ -645,26 +784,47 @@ fn privacy_content(theme: SpaceTheme, cx: &mut Context<Anarc>) -> gpui_kit::AnyE
     let mut content = div()
         .flex()
         .flex_col()
-        .gap_4()
-        .child(setting_card(
-            "Diagnostics",
-            "Anonymous usage counts",
-            status,
-            telemetry_control,
+        .gap_5()
+        .child(settings_group(
+            "Anarc Shield",
+            vec![setting_row(
+                "Ad & tracker shield",
+                if ad_blocker_enabled {
+                    "On for every site unless disabled for that site."
+                } else {
+                    "Off globally."
+                },
+                crate::ui::plugin_manager::toggle_switch(
+                    "settings-ad-blocker".to_owned(),
+                    ad_blocker_enabled,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        let enabled = !this.engine.ad_blocker_enabled();
+                        this.set_ad_blocker_enabled(enabled);
+                        cx.notify();
+                    }),
+                ),
+                theme,
+            )],
             theme,
         ))
-        .child(setting_card(
-            "Preview",
-            "Show what would be sent",
-            "The exact JSON of the next anonymous ping.",
-            preview_control,
-            theme,
-        ))
-        .child(setting_card(
-            "Install ID",
-            "Reset install ID",
-            "Generates a new random ID with no link to the old one.",
-            reset_control,
+        .child(settings_group(
+            "Telemetry & Diagnostics",
+            vec![
+                setting_row("Anonymous usage counts", status, telemetry_control, theme),
+                setting_row(
+                    "Show what would be sent",
+                    "The exact JSON of the next anonymous ping.",
+                    preview_control,
+                    theme,
+                ),
+                setting_row(
+                    "Reset install ID",
+                    "Generates a new random ID with no link to the old one.",
+                    reset_control,
+                    theme,
+                ),
+            ],
             theme,
         ));
     if preview_visible {
@@ -1003,98 +1163,144 @@ fn open_local_directory(path: &std::path::Path) -> Result<(), String> {
 
 fn settings_tab(
     label: &'static str,
+    icon: IconName,
     section: SettingsSection,
     selected_section: SettingsSection,
-    theme: SpaceTheme,
+    _theme: SpaceTheme,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
     let selected = section == selected_section;
+    let selector = if section == SettingsSection::Plugins {
+        "Plugins"
+    } else {
+        label
+    };
     div()
-        .id(format!("settings-tab-{label}"))
-        .debug_selector(|| format!("settings-tab-{label}"))
+        .id(format!("settings-tab-{selector}"))
+        .debug_selector(move || format!("settings-tab-{selector}"))
         .w_full()
-        .px_3()
-        .py_1()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(if selected { theme.accent } else { theme.text }))
-        .cursor_pointer()
-        .active(|style| style.opacity(0.88))
-        .child(label)
-        .on_click(on_click)
+        .rounded_lg()
+        .when(selected, |row| row.bg(rgb(visual::SETTINGS_SELECTED_BG)))
+        .child(
+            Button::new(gpui_kit::SharedString::from(format!(
+                "settings-nav-{}",
+                section.slug()
+            )))
+            .ghost()
+            .w_full()
+            .h_8()
+            .accessibility_label(label)
+            .justify_start()
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_start()
+                    .gap_2()
+                    .text_base()
+                    .text_color(rgb(if selected {
+                        visual::SETTINGS_TEXT
+                    } else {
+                        visual::SETTINGS_MUTED
+                    }))
+                    .when(selected, |label| label.font_weight(FontWeight::SEMIBOLD))
+                    .child(Icon::new(icon).size_4().flex_shrink_0())
+                    .child(label),
+            )
+            .on_click(on_click),
+        )
 }
 
-fn setting_card(
-    section_title: &'static str,
+fn setting_row(
     name: &'static str,
     description: &str,
     control: impl IntoElement,
-    theme: SpaceTheme,
-) -> impl IntoElement {
+    _theme: SpaceTheme,
+) -> gpui_kit::AnyElement {
     div()
         .w_full()
-        .p_4()
-        .rounded_xl()
-        .bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
-        .border_1()
-        .border_color(rgb(theme.border))
+        .min_h(rems(4.25))
+        .px_4()
+        .py_2()
         .flex()
-        .flex_col()
+        .items_center()
+        .justify_between()
+        .gap_4()
         .child(
             div()
-                .pb_2()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(section_title),
-        )
-        .child(
-            div()
-                .w_full()
-                .py_3()
-                .border_t_1()
-                .border_color(rgb(theme.border))
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
-                .items_start()
-                .gap_3()
+                .gap_0p5()
                 .child(
                     div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().text_sm().child(name))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme.muted))
-                                .child(description.to_owned()),
-                        ),
+                        .text_base()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(visual::SETTINGS_TEXT))
+                        .child(name),
                 )
-                .child(control),
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(visual::SETTINGS_MUTED))
+                        .child(description.to_owned()),
+                ),
         )
+        .child(div().flex_shrink_0().child(control))
+        .into_any_element()
+}
+
+fn settings_group(
+    title: &'static str,
+    rows: Vec<gpui_kit::AnyElement>,
+    _theme: SpaceTheme,
+) -> impl IntoElement {
+    let mut card = div()
+        .w_full()
+        .rounded_xl()
+        .bg(rgb(visual::SETTINGS_CARD_BG))
+        .overflow_hidden()
+        .flex()
+        .flex_col();
+
+    for (idx, row) in rows.into_iter().enumerate() {
+        if idx > 0 {
+            card = card.child(div().w_full().h(px(1.0)).bg(rgb(visual::SETTINGS_DIVIDER)));
+        }
+        card = card.child(row);
+    }
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .px_4()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(visual::SETTINGS_MUTED))
+                .child(title),
+        )
+        .child(card)
 }
 
 fn action_button(
     label: &'static str,
-    theme: SpaceTheme,
+    _theme: SpaceTheme,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
-    div()
-        .id(format!("settings-action-{label}"))
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .bg(crate::ui::visual::translucent_surface(
-            theme.surface_hover,
-            0x40,
-        ))
-        .text_xs()
-        .text_color(rgb(theme.text))
-        .hover(|style| style.bg(rgb(theme.border_hover)))
-        .cursor_pointer()
-        .child(label)
-        .on_click(on_click)
+    div().id(format!("settings-action-{label}")).child(
+        Button::new(gpui_kit::SharedString::from(format!(
+            "settings-button-{label}"
+        )))
+        .outline()
+        .label(label)
+        .on_click(on_click),
+    )
 }
 
 fn section(
@@ -1127,9 +1333,9 @@ fn section(
         .w_full()
         .p_4()
         .rounded_xl()
-        .bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
+        .bg(rgb(visual::card_surface(theme)))
         .border_1()
-        .border_color(rgb(theme.border))
+        .border_color(visual::glass_panel_border(theme))
         .flex()
         .flex_col()
         .child(
@@ -1157,40 +1363,74 @@ fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_
             .child(div().text_sm().child("No downloads yet"))
             .into_any_element()
     } else {
-        let mut list = div().w_full().flex().flex_col().gap_2();
+        let mut list = div().w_full().flex().flex_col().gap_2p5();
         for download in downloads.into_iter().rev() {
             let filename = download
                 .path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| download.path.display().to_string());
-            let status = if download.canceled {
+            let is_active = !download.complete && !download.canceled;
+            let status_color = if download.canceled {
+                0xff8b8b8b
+            } else if download.complete {
+                0x76d7b2
+            } else {
+                theme.accent
+            };
+            let status_label = if download.canceled {
                 "Canceled".to_owned()
             } else if download.complete {
                 "Complete".to_owned()
             } else if download.total_bytes > 0 {
                 format!(
-                    "{}% · {} / {}",
-                    (download.received_bytes * 100 / download.total_bytes).clamp(0, 100),
-                    format_bytes(download.received_bytes),
-                    format_bytes(download.total_bytes),
+                    "{}%",
+                    (download.received_bytes * 100 / download.total_bytes).clamp(0, 100)
                 )
             } else {
-                format!("{} downloaded", format_bytes(download.received_bytes))
+                "Downloading".to_owned()
             };
+            let size_label = if download.total_bytes > 0 && is_active {
+                format!(
+                    "{} / {}",
+                    format_bytes(download.received_bytes),
+                    format_bytes(download.total_bytes)
+                )
+            } else {
+                format_bytes(download.received_bytes)
+            };
+            let pct = if download.total_bytes > 0 {
+                (download.received_bytes as f32 / download.total_bytes as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+
             list = list.child(
                 div()
                     .id(format!("download-{}", download.id))
                     .w_full()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
+                    .p_3p5()
+                    .rounded_xl()
+                    .bg(rgb(visual::card_surface(theme)))
                     .border_1()
-                    .border_color(rgb(theme.border))
+                    .border_color(visual::glass_panel_border(theme))
+                    .hover(move |s| s.bg(rgb(visual::control_surface(theme))))
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(Icon::new(IconName::Download).text_color(rgb(theme.muted)))
+                    .child(
+                        div()
+                            .size(px(36.0 * UI_SCALE))
+                            .flex_shrink_0()
+                            .rounded_lg()
+                            .bg(gpui_kit::rgba((status_color << 8) | 0x20))
+                            .border_1()
+                            .border_color(gpui_kit::rgba((status_color << 8) | 0x40))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(Icon::new(IconName::Download).text_color(rgb(status_color))),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -1200,32 +1440,70 @@ fn downloads_content(downloads: Vec<DownloadRecord>, theme: SpaceTheme) -> gpui_
                             .gap_1()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(rgb(theme.text))
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(filename),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme.text))
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(filename),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(gpui_kit::rgba((status_color << 8) | 0x22))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(status_color))
+                                            .child(status_label),
+                                    ),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(rgb(theme.muted))
                                     .overflow_hidden()
+                                    .whitespace_nowrap()
                                     .text_ellipsis()
                                     .child(download.url),
-                            ),
+                            )
+                            .when(is_active, |parent| {
+                                parent.child(
+                                    div()
+                                        .w_full()
+                                        .h(px(4.0 * UI_SCALE))
+                                        .mt_0p5()
+                                        .rounded_full()
+                                        .bg(visual::glass_divider(theme))
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .h_full()
+                                                .rounded_full()
+                                                .bg(rgb(theme.accent))
+                                                .w(gpui_kit::relative(pct)),
+                                        ),
+                                )
+                            }),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .text_xs()
-                            .text_color(rgb(if download.canceled {
-                                0xff8b8b8b
-                            } else if download.complete {
-                                0x76d7b2
-                            } else {
-                                theme.accent
-                            }))
-                            .child(status),
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme.muted))
+                            .child(size_label),
                     ),
             );
         }

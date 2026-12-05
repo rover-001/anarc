@@ -108,9 +108,7 @@ impl Anarc {
                 PaletteAction::ZoomReset => self.change_zoom(0.0),
                 PaletteAction::NewSpace => self.open_create_space_modal(window, cx),
                 PaletteAction::EnablePlugin | PaletteAction::DisablePlugin => {
-                    self.app_page = Some(AppPage::Settings);
-                    self.settings_section = SettingsSection::Plugins;
-                    self.plugins_menu_open = false;
+                    self.open_settings_tab(SettingsSection::Plugins);
                 }
                 PaletteAction::ReloadPlugins => {
                     if let Err(error) = self.reload_plugins() {
@@ -124,15 +122,11 @@ impl Anarc {
                 }
                 PaletteAction::TelemetryPreview => {
                     crate::settings::refresh_telemetry_preview();
-                    self.app_page = Some(AppPage::Settings);
-                    self.settings_section = SettingsSection::Privacy;
-                    self.plugins_menu_open = false;
+                    self.open_settings_tab(SettingsSection::Privacy);
                 }
                 PaletteAction::TelemetryResetInstallId => {
                     self.reset_telemetry_install_id();
-                    self.app_page = Some(AppPage::Settings);
-                    self.settings_section = SettingsSection::Privacy;
-                    self.plugins_menu_open = false;
+                    self.open_settings_tab(SettingsSection::Privacy);
                 }
             },
         }

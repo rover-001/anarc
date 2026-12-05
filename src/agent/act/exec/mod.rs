@@ -78,6 +78,10 @@ pub fn execute_dsl(
     }
     let mut target = tab_id.to_owned();
     for (index, op) in actions.iter().enumerate() {
+        if app.is_tab_incognito(&target) || app.is_tab_incognito(app.active_tab_id()) {
+            let _ = response.try_send(AgentResponse::err(super::super::policy::PRIVATE_TAB_DENIED));
+            return;
+        }
         let mut tab_target_override = None;
         let result = match op {
             ActionOp::Tab { action } => match browser_ops::execute_tab_action(app, action) {

@@ -39,12 +39,21 @@ pub(super) fn open_sidebar_context_menu(
 }
 
 impl Anarc {
+    pub(super) fn is_settings_sidebar_tab(&self, id: &str) -> bool {
+        self.active_space()
+            .tabs
+            .iter()
+            .any(|tab| tab.id == id && SettingsSection::from_settings_url(&tab.url).is_some())
+    }
+
     pub(super) fn collect_sidebar_tabs(&self) -> Vec<SidebarTab> {
         self.active_space()
             .tabs
             .iter()
             .map(|tab| {
-                let display_title = if tab.is_pinned()
+                let display_title = if SettingsSection::from_settings_url(&tab.url).is_some() {
+                    "Settings".to_owned()
+                } else if tab.is_pinned()
                     && let Some(pinned_title) = &tab.pinned_title
                 {
                     pinned_title.clone()
@@ -102,12 +111,12 @@ impl Anarc {
             .when(!sidebar_collapsed, |el| el.px_3())
             .py_3()
             .gap_2()
-            .bg(rgb(theme.base))
-            .child(visual::space_backdrop(
+            .bg(rgb(if self.private_window { visual::PRIVATE_WINDOW_SIDEBAR_BG } else { theme.base }))
+            .when(!self.private_window, |sidebar| sidebar.child(visual::space_backdrop(
                 self.space_modal
                     .as_ref()
                     .map_or(active_space, |modal| &modal.theme_draft),
-            ))
+            )))
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -182,6 +191,7 @@ impl Anarc {
         sidebar_content = sidebar_content
             .child(controls::render_sidebar_header(
                 sidebar_collapsed,
+                self.private_window,
                 theme,
                 cx,
             ))
@@ -230,7 +240,7 @@ impl Anarc {
                 in_space_transition,
                 cx,
             ))
-            .child(controls::render_new_tab_action(theme, cx))
+            .child(controls::render_new_tab_action(theme, self.private_window, cx))
             .child(
                 // Empty sidebar canvas opens the same quick actions as a space menu.
                 div()

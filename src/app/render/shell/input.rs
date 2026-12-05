@@ -6,6 +6,33 @@ pub(super) fn with_key_handler(root: gpui_kit::Div, cx: &mut Context<Anarc>) -> 
         let modifiers = &event.keystroke.modifiers;
         let browser_modifier = modifiers.control || modifiers.platform;
         let address_focused = window.focused(cx) == Some(this.address.read(cx).focus_handle(cx));
+        let new_tab_search_focused =
+            window.focused(cx) == Some(this.new_tab_search.read(cx).focus_handle(cx));
+        if !event.is_held
+            && new_tab_search_focused
+            && !browser_modifier
+            && !modifiers.shift
+            && !modifiers.alt
+            && key == "tab"
+        {
+            this.new_tab_ask_mode = !this.new_tab_ask_mode;
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if !event.is_held
+            && new_tab_search_focused
+            && !browser_modifier
+            && !modifiers.alt
+            && matches!(key.as_str(), "enter" | "return")
+        {
+            this.submit_new_tab_search(Some(window), cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if !event.is_held && browser_modifier && !modifiers.shift && key == "v" && address_focused {
             this.paste_into_address(window, cx);
             window.prevent_default();

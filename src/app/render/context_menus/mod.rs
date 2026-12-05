@@ -34,15 +34,15 @@ pub(super) fn context_menu_item(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id)
-        .px_2()
-        .py_2()
-        .rounded_md()
+        .px_2p5()
+        .py_1p5()
+        .rounded_lg()
         .text_sm()
         .text_color(rgb(theme.text))
         .hover(move |style| {
             style.bg(crate::ui::visual::translucent_surface(
                 theme.surface_hover,
-                0x40,
+                0x36,
             ))
         })
         .active(|style| style.opacity(0.85))
@@ -52,6 +52,14 @@ pub(super) fn context_menu_item(
         .gap_2()
         .child(Icon::new(icon))
         .child(label.into())
+}
+
+pub(super) fn context_menu_divider(theme: visual::SpaceTheme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .h(px(1.0))
+        .my_0p5()
+        .bg(visual::glass_divider(theme))
 }
 
 pub(super) fn sync_overlay_transition<T: Clone + 'static>(

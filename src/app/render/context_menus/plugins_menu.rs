@@ -29,14 +29,15 @@ impl Anarc {
             .right(px(8.0 * UI_SCALE))
             .w(px(300.0 * UI_SCALE))
             .max_h(px(480.0 * UI_SCALE))
-            .bg(rgb(visual::theme_panel_surface(theme)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
-            .p_2()
+            .shadow_lg()
+            .p_1p5()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_0p5()
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
@@ -208,9 +209,7 @@ fn render_manage_extensions_row(
                 ),
         )
         .on_click(cx.listener(|this, _, _, cx| {
-            this.plugins_menu_open = false;
-            this.settings_section = SettingsSection::Plugins;
-            this.app_page = Some(AppPage::Settings);
+            this.open_settings_tab(SettingsSection::Plugins);
             cx.notify();
         }))
 }

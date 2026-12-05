@@ -113,9 +113,9 @@ pub(crate) fn render_permission_review(
         .mx_auto()
         .p_5()
         .rounded_xl()
-        .bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
+        .bg(rgb(crate::ui::visual::card_surface(theme)))
         .border_1()
-        .border_color(rgb(theme.border))
+        .border_color(crate::ui::visual::glass_panel_border(theme))
         .flex()
         .flex_col()
         .gap_4()
@@ -393,7 +393,7 @@ fn plugin_row(
             ))
             .text_xs()
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(rgb(theme.muted))
+            .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
             .flex_shrink_0()
             .child("Required")
             .into_any_element()
@@ -422,12 +422,12 @@ fn plugin_row(
                 .py_1p5()
                 .rounded_md()
                 .bg(crate::ui::visual::translucent_surface(
-                    theme.surface_hover,
+                    crate::ui::visual::SETTINGS_SELECTED_BG,
                     0x40,
                 ))
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(rgb(theme.text))
+                .text_color(rgb(crate::ui::visual::SETTINGS_TEXT))
                 .cursor_pointer()
                 .flex_shrink_0()
                 .active(|style| style.opacity(0.88))
@@ -453,12 +453,12 @@ fn plugin_row(
                 .py_1p5()
                 .rounded_md()
                 .bg(crate::ui::visual::translucent_surface(
-                    theme.surface_hover,
+                    crate::ui::visual::SETTINGS_SELECTED_BG,
                     0x40,
                 ))
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(rgb(theme.text))
+                .text_color(rgb(crate::ui::visual::SETTINGS_TEXT))
                 .cursor_pointer()
                 .flex_shrink_0()
                 .active(|style| style.opacity(0.88))
@@ -483,8 +483,8 @@ fn plugin_row(
         .cursor_pointer()
         .hover(|style| {
             style.bg(crate::ui::visual::translucent_surface(
-                theme.surface_hover,
-                0x48,
+                crate::ui::visual::SETTINGS_SELECTED_BG,
+                0x30,
             ))
         })
         .on_click(move |event, window, app| {
@@ -495,9 +495,9 @@ fn plugin_row(
         })
         .p_4()
         .rounded_xl()
-        .bg(crate::ui::visual::translucent_surface(theme.surface, 0x30))
+        .bg(rgb(crate::ui::visual::SETTINGS_CARD_BG))
         .border_1()
-        .border_color(rgb(theme.border))
+        .border_color(rgb(crate::ui::visual::SETTINGS_DIVIDER))
         .flex()
         .flex_col()
         .justify_between()
@@ -521,7 +521,7 @@ fn plugin_row(
                                 .text_sm()
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .whitespace_normal()
-                                .text_color(rgb(theme.text))
+                                .text_color(rgb(crate::ui::visual::SETTINGS_TEXT))
                                 .child(if row.descriptor.id == "lumen.core" {
                                     "Anarc Core".to_string()
                                 } else {
@@ -537,13 +537,13 @@ fn plugin_row(
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(theme.muted))
+                                        .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                                         .child(kind_label(row.descriptor.kind)),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(theme.muted))
+                                        .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                                         .child(format!("v{}", row.descriptor.version)),
                                 ),
                         ),
@@ -578,7 +578,7 @@ fn plugin_row(
                     .w_full()
                     .pt_2()
                     .border_t_1()
-                    .border_color(rgb(theme.border))
+                    .border_color(rgb(crate::ui::visual::SETTINGS_DIVIDER))
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -586,35 +586,35 @@ fn plugin_row(
                         div()
                             .text_xs()
                             .whitespace_normal()
-                            .text_color(rgb(theme.muted))
+                            .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                             .child(row.descriptor.description.clone()),
                     )
                     .child(
                         div()
                             .text_xs()
                             .whitespace_normal()
-                            .text_color(rgb(theme.muted))
+                            .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                             .child(format!("Status: {}", runtime_label(&row.runtime))),
                     )
                     .child(
                         div()
                             .text_xs()
                             .whitespace_normal()
-                            .text_color(rgb(theme.muted))
+                            .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                             .child(permission_summary),
                     )
                     .child(
                         div()
                             .text_xs()
                             .whitespace_normal()
-                            .text_color(rgb(theme.muted))
+                            .text_color(rgb(crate::ui::visual::SETTINGS_MUTED))
                             .child(format!("Configuration: {configuration}")),
                     )
                     .child(if let Some(error) = details.error.clone() {
                         div()
                             .text_xs()
                             .whitespace_normal()
-                            .text_color(rgb(theme.text))
+                            .text_color(rgb(crate::ui::visual::SETTINGS_TEXT))
                             .child(format!("Error: {error}"))
                             .into_any_element()
                     } else {

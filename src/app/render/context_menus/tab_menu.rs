@@ -57,14 +57,15 @@ impl Anarc {
             .w(px(menu_width))
             .max_h(px(menu_height))
             .overflow_y_scroll()
-            .bg(rgb(visual::theme_panel_surface(theme)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
-            .p_2()
+            .shadow_lg()
+            .p_1p5()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_0p5()
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),

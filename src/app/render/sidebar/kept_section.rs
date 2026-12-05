@@ -50,7 +50,7 @@ impl Anarc {
             .flex_col()
             .gap_1();
 
-        if kept_tabs.is_empty() && !dragging {
+        if kept_tabs.is_empty() && !dragging && !self.private_window {
             kept_boxes = kept_boxes.child(
                 div()
                     .id("kept-empty-hint")
@@ -110,6 +110,7 @@ impl Anarc {
                             favicon.clone(),
                             active_tab_id == Some(id.as_str()),
                             !dragging,
+                            self.is_settings_sidebar_tab(id),
                             theme,
                             cx,
                         ))
@@ -152,6 +153,7 @@ impl Anarc {
                                     favicon.clone(),
                                     active_tab_id == Some(id.as_str()),
                                     false,
+                                    self.is_settings_sidebar_tab(id),
                                     theme,
                                     cx,
                                 ))

@@ -1,6 +1,12 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+pub(crate) const PRIVATE_TAB_DENIED: &str = "private tabs are unavailable to agents";
+
+pub(crate) fn agent_tab_visible(tab: &crate::model::Tab) -> bool {
+    !tab.incognito
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum NavigationMode {
     #[default]
@@ -333,6 +339,14 @@ pub fn redact_secrets(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_tabs_are_hidden_from_agent_tab_lists() {
+        let mut tab = crate::model::Tab::new("tab-1", "Example", "https://example.com");
+        assert!(agent_tab_visible(&tab));
+        tab.incognito = true;
+        assert!(!agent_tab_visible(&tab));
+    }
 
     #[test]
     fn test_navigation_policy_samesite_and_subdomains() {

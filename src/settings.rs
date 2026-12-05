@@ -4,6 +4,7 @@ fn zoom_file() -> std::path::PathBuf {
 
 use std::{
     collections::BTreeMap,
+    io::Write,
     sync::{OnceLock, RwLock},
 };
 
@@ -283,6 +284,8 @@ pub(crate) struct BrowserPreferences {
     pub(crate) default_zoom_factor: f64,
     pub(crate) search_engine: SearchEngine,
     pub(crate) sidebar_mode: SidebarMode,
+    #[serde(default)]
+    pub(crate) new_tab_mode: NewTabMode,
     #[serde(default = "default_ad_blocker_enabled")]
     pub(crate) ad_blocker_enabled: bool,
     /// Removes CEF's display-refresh cap. Requires a restart to take effect
@@ -307,6 +310,46 @@ pub(crate) enum SidebarMode {
     Hover,
 }
 
+/// The first page of a newly opened regular tab. Private tabs keep their
+/// native private start page, independent of this preference.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NewTabMode {
+    #[default]
+    Native,
+    Blank,
+    CustomUrl(String),
+}
+
+impl NewTabMode {
+    pub(crate) fn validate(self) -> Result<Self, String> {
+        if let Self::CustomUrl(raw) = self {
+            let value = raw.trim();
+            if value.len() > 2048 {
+                return Err("New tab URL is too long".into());
+            }
+            let url = url::Url::parse(value).map_err(|_| "Enter a valid website URL".to_string())?;
+            if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+                return Err("New tab URL must use http or https".into());
+            }
+            if !url.username().is_empty() || url.password().is_some() {
+                return Err("New tab URL cannot contain a username or password".into());
+            }
+            Ok(Self::CustomUrl(url.to_string()))
+        } else {
+            Ok(self)
+        }
+    }
+
+    pub(crate) fn regular_tab_destination(&self) -> (&str, &str) {
+        match self {
+            Self::Native => ("New tab", "about:blank"),
+            Self::Blank => ("Blank tab", "about:blank#anarc-blank"),
+            Self::CustomUrl(url) => ("New tab", url),
+        }
+    }
+}
+
 fn default_ad_blocker_enabled() -> bool {
     true
 }
@@ -317,6 +360,7 @@ impl Default for BrowserPreferences {
             default_zoom_factor: crate::ui::visual::DEFAULT_PAGE_ZOOM_FACTOR,
             search_engine: SearchEngine::Google,
             sidebar_mode: SidebarMode::Icons,
+            new_tab_mode: NewTabMode::Native,
             ad_blocker_enabled: true,
             uncapped_fps: false,
             vulkan_angle: false,
@@ -335,6 +379,7 @@ pub(crate) fn load_preferences() -> BrowserPreferences {
                 preferences.default_zoom_factor = crate::ui::visual::DEFAULT_PAGE_ZOOM_FACTOR;
             }
             preferences.default_zoom_factor = preferences.default_zoom_factor.clamp(0.25, 5.0);
+            preferences.new_tab_mode = preferences.new_tab_mode.validate().unwrap_or_default();
             preferences
         })
         .unwrap_or_default()
@@ -342,12 +387,39 @@ pub(crate) fn load_preferences() -> BrowserPreferences {
 
 pub(crate) fn save_preferences(preferences: &BrowserPreferences) {
     let path = crate::paths::data_dir().join("browser-preferences.json");
+    if let Err(error) = save_preferences_to(&path, preferences) {
+        eprintln!("[Settings] Failed to save {}: {error}", path.display());
+    }
+}
+
+/// Write a complete new file before replacing the previous preferences. A
+/// failed write leaves the last successfully saved preferences intact.
+fn save_preferences_to(
+    path: &std::path::Path,
+    preferences: &BrowserPreferences,
+) -> std::io::Result<()> {
+    static NEXT_TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
-    if let Ok(bytes) = serde_json::to_vec_pretty(preferences) {
-        let _ = std::fs::write(path, bytes);
+    let bytes = serde_json::to_vec_pretty(preferences).map_err(std::io::Error::other)?;
+    let temp_id = NEXT_TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp_path = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), temp_id));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp_path, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp_path);
     }
+    result
 }
 
 pub(crate) fn load_zooms() -> std::collections::HashMap<String, f64> {
@@ -456,6 +528,32 @@ mod tests {
         let enabled = serde_json::from_str::<BrowserPreferences>(r#"{"vulkan_angle":true}"#)
             .expect("vulkan_angle round-trips");
         assert!(enabled.vulkan_angle);
+    }
+
+    #[test]
+    fn new_tab_mode_preserves_legacy_default_and_rejects_unsafe_urls() {
+        let old = serde_json::from_str::<BrowserPreferences>(
+            r#"{"search_engine":"duck_duck_go"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.new_tab_mode, NewTabMode::Native);
+        assert_eq!(old.new_tab_mode.regular_tab_destination().1, "about:blank");
+
+        let custom = NewTabMode::CustomUrl(" https://example.com/start ".into())
+            .validate()
+            .unwrap();
+        assert_eq!(custom.regular_tab_destination().1, "https://example.com/start");
+        assert!(NewTabMode::CustomUrl("file:///home/user/secret".into())
+            .validate()
+            .is_err());
+        assert!(NewTabMode::CustomUrl("https://user:password@example.com".into())
+            .validate()
+            .is_err());
+        assert_eq!(
+            serde_json::from_str::<NewTabMode>(&serde_json::to_string(&custom).unwrap())
+                .unwrap(),
+            custom
+        );
     }
 
     #[test]

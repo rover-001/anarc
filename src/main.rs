@@ -74,19 +74,21 @@ fn main() {
     if let Some(code) = engine::execute_subprocess() {
         std::process::exit(code);
     }
+    let private_window = std::env::var_os("ANARC_PRIVATE_WINDOW").is_some_and(|value| value == "1");
     let startup_started = std::time::Instant::now();
     agent::telemetry::telemetry().mark_session_started();
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            gpui_kit::component::Theme::global_mut(cx).font_family = "Inter".into();
             cx.set_reduce_motion(ui::motion::reduced_motion());
             let bounds = Bounds::centered(None, size(px(1200.0), px(760.0)), cx);
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(gpui_kit::TitlebarOptions {
-                        title: Some("Anarc".into()),
+                        title: Some(if private_window { "Anarc Incognito" } else { "Anarc" }.into()),
                         appears_transparent: true,
                         traffic_light_position: Some(gpui_kit::point(px(9.0), px(9.0))),
                     }),
@@ -104,8 +106,8 @@ fn main() {
                 },
                 cx,
                 |window, cx| {
-                    window.set_window_title("Anarc");
-                    let view = cx.new(|cx| app::Anarc::new(window, cx));
+                    window.set_window_title(if private_window { "Anarc Incognito" } else { "Anarc" });
+                    let view = cx.new(|cx| if private_window { app::Anarc::new_private(window, cx) } else { app::Anarc::new(window, cx) });
                     agent::telemetry::telemetry()
                         .counters
                         .set_startup_ms(startup_started.elapsed().as_millis() as u64);

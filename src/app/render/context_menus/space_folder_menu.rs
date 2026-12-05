@@ -1,7 +1,7 @@
 //! Sidebar, theme editor, space, and folder context menu overlays.
 
 use super::super::*;
-use super::{context_menu_item, dismiss_backdrop, sync_overlay_transition};
+use super::{context_menu_divider, context_menu_item, dismiss_backdrop, sync_overlay_transition};
 
 impl Anarc {
     pub(super) fn render_sidebar_context_menu(
@@ -47,14 +47,15 @@ impl Anarc {
             .left(px(x))
             .w(px(width))
             .max_h(px(height))
-            .bg(rgb(visual::theme_panel_surface(theme)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
-            .p_2()
+            .shadow_lg()
+            .p_1p5()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_0p5()
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
@@ -225,14 +226,15 @@ impl Anarc {
             .bottom(px(48.0 * UI_SCALE))
             .left(px(8.0 * UI_SCALE))
             .w(px(224.0 * UI_SCALE))
-            .bg(rgb(visual::theme_panel_surface(theme)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
-            .p_2()
+            .shadow_lg()
+            .p_1p5()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_0p5()
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
@@ -255,7 +257,7 @@ impl Anarc {
                     "ctx-edit-space",
                     theme,
                     IconName::Pencil,
-                    "Rename & Change Icon",
+                    "Edit Profile…",
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_edit_space_modal(&target_id_edit, window, cx);
@@ -264,15 +266,15 @@ impl Anarc {
             );
 
         if can_delete {
-            ctx_menu = ctx_menu.child(
+            ctx_menu = ctx_menu.child(context_menu_divider(theme)).child(
                 div()
                     .id("ctx-delete-space")
-                    .px_2()
-                    .py_2()
-                    .rounded_md()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded_lg()
                     .text_sm()
                     .text_color(rgb(0xff6b6b))
-                    .hover(|style| style.bg(rgb(0x381e22)))
+                    .hover(|style| style.bg(gpui_kit::rgba(0xff6b6b24)))
                     .active(|style| style.opacity(0.85))
                     .cursor_pointer()
                     .flex()
@@ -363,14 +365,15 @@ impl Anarc {
             .w(px(width))
             .max_h(px(height))
             .overflow_y_scroll()
-            .bg(rgb(visual::theme_panel_surface(theme)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
-            .p_2()
+            .shadow_lg()
+            .p_1p5()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_0p5()
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),

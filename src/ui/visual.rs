@@ -31,6 +31,20 @@ pub fn sidebar_row_rect(sidebar_width: f32, row_index: usize) -> SidebarRowRect 
 
 pub const DEFAULT_PAGE_ZOOM_FACTOR: f64 = 0.7;
 
+// Settings uses a quiet neutral palette independent of the active space accent.
+// Settings geometry shares the window's rem scale; sidebar and detail stay proportional.
+pub const SETTINGS_NAV_WIDTH_REM: f32 = 16.5;
+pub const SETTINGS_CONTENT_WIDTH_REM: f32 = 49.0;
+pub const SETTINGS_PAGE_BG: u32 = 0x191919;
+pub const SETTINGS_SIDEBAR_BG: u32 = 0x1c1c1c;
+pub const SETTINGS_CARD_BG: u32 = 0x262626;
+pub const SETTINGS_SELECTED_BG: u32 = 0x3b3b3b;
+pub const SETTINGS_DIVIDER: u32 = 0x303030;
+pub const SETTINGS_MUTED: u32 = 0x999999;
+pub const SETTINGS_TEXT: u32 = 0xe4e4e4;
+pub const SETTINGS_BANNER_BG: u32 = 0x123744;
+pub const SETTINGS_BANNER_TEXT: u32 = 0x20b8ee;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpaceTheme {
     pub base: u32,
@@ -66,19 +80,36 @@ pub fn interpolate_theme(from: SpaceTheme, to: SpaceTheme, progress: f32) -> Spa
 }
 
 /// Derives every chrome color from the active space's accent.
-pub fn space_theme(accent: u32) -> SpaceTheme {
-    let surface = tint_rgb(0x34363d, accent, 0.34);
-    let border = tint_rgb(0x282b33, accent, 0.30);
-    let hover_tint = tint_rgb(0xffffff, accent, 0.35);
+/// Neutral chrome for a private browser window, independent of space colors.
+pub const PRIVATE_WINDOW_SIDEBAR_BG: u32 = 0x101113;
+
+pub fn private_window_theme() -> SpaceTheme {
     SpaceTheme {
-        base: tint_rgb(0x24262d, accent, 0.16),
+        base: 0x1b1c1f,
+        surface: 0x252629,
+        surface_hover: 0x303135,
+        border: 0x393a3e,
+        border_hover: 0x595a5f,
+        accent: 0xffffff,
+        text: 0xf5f5f5,
+        muted: 0xa9abb0,
+    }
+}
+
+pub fn space_theme(accent: u32) -> SpaceTheme {
+    let base = tint_rgb(0x131418, accent, 0.10);
+    let surface = tint_rgb(0x1c1d22, accent, 0.14);
+    let border = tint_rgb(0x282a32, accent, 0.14);
+    let hover_tint = tint_rgb(0xffffff, accent, 0.25);
+    SpaceTheme {
+        base,
         surface,
-        surface_hover: tint_rgb(surface, hover_tint, 0.12),
+        surface_hover: tint_rgb(surface, hover_tint, 0.10),
         border,
         border_hover: tint_rgb(border, 0xffffff, 0.16),
         accent,
         text: 0xe6e7eb,
-        muted: 0x9fa3ae,
+        muted: 0x828692,
     }
 }
 
@@ -176,9 +207,19 @@ pub fn light_surface_tint(color: u32) -> u32 {
     tint_rgb(color, 0xffffff, 0.70)
 }
 
-/// Apply a subtle translucent theme surface over the space backdrop.
+/// Apply a subtle translucent theme surface over the space backdrop without washing out to silver.
 pub fn translucent_surface(color: u32, alpha: u8) -> gpui_kit::Rgba {
-    gpui_kit::rgba((light_surface_tint(color) << 8) | u32::from(alpha))
+    gpui_kit::rgba((tint_rgb(color, 0xffffff, 0.14) << 8) | u32::from(alpha))
+}
+
+/// Solid dark card fill for settings groups, plugin cards, and search bars.
+pub fn card_surface(theme: SpaceTheme) -> u32 {
+    tint_rgb(theme.base, theme.surface, 0.85)
+}
+
+/// Subtle elevated dark fill for buttons and controls inside cards.
+pub fn control_surface(theme: SpaceTheme) -> u32 {
+    tint_rgb(theme.surface, 0xffffff, 0.06)
 }
 
 /// Opaque, slightly lightened fill for floating panels.
@@ -194,6 +235,30 @@ pub fn panel_surface(color: u32) -> u32 {
 /// active theme instead of washing out into a bright pastel.
 pub fn theme_panel_surface(theme: SpaceTheme) -> u32 {
     panel_surface(tint_rgb(theme.base, theme.surface, 0.25))
+}
+
+/// Frosted, high-opacity dark-blurry fill for floating subpanels, context menus, and popovers.
+pub fn glass_panel_surface(theme: SpaceTheme) -> gpui_kit::Rgba {
+    let base = tint_rgb(theme.base, theme.surface, 0.34);
+    gpui_kit::rgba((base << 8) | 0xee)
+}
+
+/// Subtle frosted hairline border for blurry floating surfaces and cards.
+pub fn glass_panel_border(theme: SpaceTheme) -> gpui_kit::Rgba {
+    let rim = tint_rgb(theme.border, 0xffffff, 0.24);
+    gpui_kit::rgba((rim << 8) | 0x38)
+}
+
+/// Subtle translucent divider line inside menus and cards.
+pub fn glass_divider(theme: SpaceTheme) -> gpui_kit::Rgba {
+    let line = tint_rgb(theme.border, 0xffffff, 0.18);
+    gpui_kit::rgba((line << 8) | 0x26)
+}
+
+/// Frosted dark-blurry surface for elevated modal cards (e.g. Edit/Create Profile).
+pub fn glass_modal_surface(theme: SpaceTheme) -> gpui_kit::Rgba {
+    let base = tint_rgb(theme.base, theme.surface, 0.36);
+    gpui_kit::rgba((base << 8) | 0xf4)
 }
 
 /// Secondary foreground for labels drawn on a floating panel.

@@ -2,6 +2,7 @@ use super::*;
 
 mod content;
 mod input;
+mod new_tab;
 mod topbar;
 
 impl Anarc {
@@ -65,12 +66,13 @@ impl Anarc {
                 .relative()
                 .flex()
                 .size_full()
+                .font_family("Inter")
                 .bg(rgb(theme.base))
-                .child(visual::space_backdrop(
+                .when(!self.private_window, |root| root.child(visual::space_backdrop(
                     self.space_modal
                         .as_ref()
                         .map_or(active_space, |modal| &modal.theme_draft),
-                ))
+                )))
                 .text_color(rgb(theme.text)),
             cx,
             topbar_height,
@@ -196,6 +198,7 @@ impl Anarc {
                 self.preferences.vulkan_angle,
                 has_web_site,
                 self.settings_section,
+                self.settings_search.clone(),
                 self.preferences.search_engine,
                 self.preferences.sidebar_mode,
                 self.active_space().color,

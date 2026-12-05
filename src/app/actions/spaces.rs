@@ -147,7 +147,11 @@ impl Anarc {
     }
 
     pub(crate) fn activate_space(&mut self, id: &str) {
-        if self.spaces.iter().any(|space| space.id == id && space.is_agent_space()) {
+        if self
+            .spaces
+            .iter()
+            .any(|space| space.id == id && space.is_agent_space())
+        {
             return;
         }
         self.watching_agent_tab = None;
@@ -219,7 +223,11 @@ impl Anarc {
         if !self.spaces.iter().any(|space| space.id == id) {
             self.sync_external_spaces(cx);
         }
-        if !self.spaces.iter().any(|space| space.id == id && !space.is_agent_space()) {
+        if !self
+            .spaces
+            .iter()
+            .any(|space| space.id == id && !space.is_agent_space())
+        {
             return;
         }
         self.web_viewport.update(cx, |viewport, cx| {
@@ -260,18 +268,13 @@ impl Anarc {
         self.show_suggestions = false;
         self.save_state();
     }
-    pub(in crate::app) fn open_create_space_modal(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn open_create_space_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.space_context_menu = None;
         let index = self.spaces.len();
-        let default_name = format!("Workspace {}", index + 1);
         let default_icon = SPACE_ICONS[index % SPACE_ICONS.len()].to_string();
         let default_color = SPACE_COLORS[index % SPACE_COLORS.len()];
 
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(&default_name));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. Work"));
         name_input.update(cx, |input, cx| {
             input.focus(window, cx);
         });
@@ -305,7 +308,7 @@ impl Anarc {
             (space.name.clone(), space.icon.clone(), space.color)
         };
 
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Workspace name"));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. Work"));
         name_input.update(cx, |input, cx| {
             input.set_value(&current_name, window, cx);
             input.focus(window, cx);
@@ -356,7 +359,8 @@ impl Anarc {
                 space.name = name.clone();
                 space.icon = modal.selected_icon;
                 let tab_id = format!("tab-{}-1", id);
-                let new_tab = Tab::new(&tab_id, "New tab", "about:blank");
+                let mut new_tab = Tab::new(&tab_id, "New tab", "about:blank");
+                new_tab.incognito = self.private_window;
                 space.tabs.push(new_tab);
                 space.active = Some(tab_id);
 

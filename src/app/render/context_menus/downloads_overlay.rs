@@ -126,13 +126,13 @@ impl Anarc {
                 .top(px(visual::active_topbar_height() + 4.0 * UI_SCALE))
                 .right(px(8.0 * UI_SCALE))
                 .w(px(280.0 * UI_SCALE))
-                .bg(rgb(visual::panel_surface(theme.surface)))
+                .bg(visual::glass_panel_surface(theme))
                 .border_1()
-                .border_color(rgb(if is_active {
-                    theme.accent
+                .border_color(if is_active {
+                    gpui_kit::rgba((theme.accent << 8) | 0xc0)
                 } else {
-                    theme.border
-                }))
+                    visual::glass_panel_border(theme)
+                })
                 .rounded_xl()
                 .p_3()
                 .shadow_lg()
@@ -356,9 +356,9 @@ impl Anarc {
             .right(px(8.0 * UI_SCALE))
             .w(px(340.0 * UI_SCALE))
             .max_h(px(420.0 * UI_SCALE))
-            .bg(rgb(visual::panel_surface(theme.surface)))
+            .bg(visual::glass_panel_surface(theme))
             .border_1()
-            .border_color(rgb(theme.border))
+            .border_color(visual::glass_panel_border(theme))
             .rounded_xl()
             .p_3()
             .shadow_lg()
@@ -512,12 +512,16 @@ fn render_download_bubble_row(
     div()
         .id(format!("downloads-bubble-item-{}", download.id))
         .w_full()
-        .px_2()
+        .px_2p5()
         .py_2()
         .rounded_lg()
+        .bg(visual::translucent_surface(theme.surface, 0x18))
+        .border_1()
+        .border_color(visual::glass_divider(theme))
+        .hover(move |s| s.bg(visual::translucent_surface(theme.surface_hover, 0x36)))
         .flex()
         .items_center()
-        .gap_2()
+        .gap_2p5()
         .on_drag(
             drag_payload,
             |drag: &DownloadFileDrag, offset, _, cx: &mut gpui_kit::App| {
@@ -537,7 +541,17 @@ fn render_download_bubble_row(
                 gpui_kit::FileDragPaths::new([(drag.path.clone(), is_dir)]),
             ))
         })
-        .child(Icon::new(IconName::Download).text_color(rgb(icon_color)))
+        .child(
+            div()
+                .size(px(28.0 * UI_SCALE))
+                .flex_shrink_0()
+                .rounded_lg()
+                .bg(gpui_kit::rgba((icon_color << 8) | 0x20))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(IconName::Download).text_color(rgb(icon_color))),
+        )
         .child(
             div()
                 .min_w_0()
