@@ -1072,6 +1072,7 @@ pub struct Engine {
         crate::agent::protocol::AgentRequest,
         async_channel::Sender<crate::agent::protocol::AgentResponse>,
     )>,
+    private_cache_root: Option<tempfile::TempDir>,
 }
 
 fn resize_should_send(

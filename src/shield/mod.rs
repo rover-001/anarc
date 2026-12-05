@@ -1,5 +1,6 @@
 //! Network blocking and HTTPS-first navigation policy.
 
+mod bundled;
 mod https;
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use adblock::lists::{FilterSet, ParseOptions};
+use adblock::lists::ParseOptions;
 
 pub use https::{upgrade_http_url, url_host};
 pub use youtube::{is_youtube_url, youtube_ad_shield_script};
@@ -406,25 +407,20 @@ fn read_user_filter_lists() -> Vec<String> {
         .collect()
 }
 
-/// Bundled lists. These mirror the filter sets enabled in the user's
-/// uBlock Origin Lite install: EasyList, EasyPrivacy, uBlock filters, uBlock
-/// badware risks and Peter Lowe's list. uBlock Origin Lite itself cannot run
-/// here because this build uses CEF's Alloy runtime, which has no extension
-/// support, so the equivalent lists are compiled into the built-in shield.
-const BUNDLED_FILTER_LISTS: &[&str] = &[
-    include_str!("../../assets/filters/easylist.txt"),
-    include_str!("../../assets/filters/easyprivacy.txt"),
-    include_str!("../../assets/filters/ublock-filters.txt"),
-    include_str!("../../assets/filters/ublock-badware.txt"),
-    include_str!("../../assets/filters/pgl.txt"),
-    include_str!("../../assets/filters/anarc.txt"),
-];
+const BUNDLED_FILTER_ENGINE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/bundled-filters.dat"));
 
 pub(super) fn build_filter_engine(user_lists: &[String], pack_lists: &[String]) -> adblock::Engine {
-    let mut filters = FilterSet::new(false);
-    for text in BUNDLED_FILTER_LISTS {
-        filters.add_filter_list((*text).to_owned(), ParseOptions::default());
+    if user_lists.is_empty() && pack_lists.is_empty() {
+        let mut engine = adblock::Engine::default();
+        match engine.deserialize(BUNDLED_FILTER_ENGINE) {
+            Ok(()) => return engine,
+            Err(error) => eprintln!("Anarc could not load compiled shield filters: {error:?}"),
+        }
     }
+
+    // Build one ruleset so custom exceptions can override bundled rules.
+    let mut filters = bundled::filter_set();
     for text in user_lists.iter().chain(pack_lists) {
         filters.add_filter_list(text.clone(), ParseOptions::default());
     }

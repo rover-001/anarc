@@ -41,11 +41,12 @@ impl Engine {
             devtools: Arc::new(Mutex::new(devtools::DevToolsManager::new())),
             agent_state: Arc::new(Mutex::new(crate::agent::plugin::AgentState::default())),
             agent_receiver,
+            private_cache_root: None,
         }
     }
 
     /// Called only after the GPUI window has painted its initial frame.
-    pub fn initialize(&mut self) -> Result<(), String> {
+    pub fn initialize(&mut self, private_window: bool) -> Result<(), String> {
         if self.initialized {
             return Ok(());
         }
@@ -60,9 +61,28 @@ impl Engine {
             return Err(format!("CEF subprocess exited with code {subprocess}"));
         }
 
-        let cache_root = crate::paths::cef_root_dir();
-        std::fs::create_dir_all(&cache_root)
-            .map_err(|error| format!("cannot create CEF cache directory: {error}"))?;
+        // Chromium locks the CEF root per process, even with off-the-record tabs.
+        let private_cache_root = if private_window {
+            Some(
+                tempfile::Builder::new()
+                    .prefix("anarc-incognito-")
+                    .tempdir()
+                    .map_err(|error| {
+                        format!("cannot create private CEF cache directory: {error}")
+                    })?,
+            )
+        } else {
+            None
+        };
+        let cache_root = match &private_cache_root {
+            Some(cache) => cache.path().to_path_buf(),
+            None => {
+                let cache = crate::paths::cef_root_dir();
+                std::fs::create_dir_all(&cache)
+                    .map_err(|error| format!("cannot create CEF cache directory: {error}"))?;
+                cache
+            }
+        };
         ensure_widevine_cdm_seeded(&cache_root);
 
         let current_exe =
@@ -108,7 +128,7 @@ impl Engine {
             external_message_pump: 0,
             multi_threaded_message_loop: 1,
             windowless_rendering_enabled: 1,
-            // Opt-in CDP access for tools/scroll-benchmark. Disabled in normal runs.
+            // Opt-in CDP access. Disabled in normal runs.
             remote_debugging_port: std::env::var("ANARC_REMOTE_DEBUGGING_PORT")
                 .ok()
                 .and_then(|port| port.parse::<u16>().ok())
@@ -134,6 +154,7 @@ impl Engine {
             );
         }
         self.app = Some(app);
+        self.private_cache_root = private_cache_root;
         self.initialized = true;
         Ok(())
     }

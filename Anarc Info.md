@@ -4,7 +4,7 @@
 
 ## What Anarc is
 
-Anarc is a keyboard-first desktop web browser for Linux and Windows. It combines a Rust interface built with GPUI Kit, Chromium through CEF, organized browsing workspaces, and local controls that let AI agents operate the visible browser. The package version in this checkout is **0.1.5**.
+Anarc is a keyboard-first desktop web browser for Linux and Windows. It combines a Rust interface built with GPUI Kit, Chromium through CEF, organized browsing workspaces, and local controls that let AI agents operate the visible browser. The package version in this checkout is **0.1.6**.
 
 The project website is [anarc.pages.dev](https://anarc.pages.dev), and the source repository is [rover-001/anarc](https://github.com/rover-001/anarc).
 

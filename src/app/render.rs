@@ -117,7 +117,7 @@ impl Render for Anarc {
                     let _ = ui_update_receiver.try_recv();
                     let scheduled = this.update_in(cx, |this, window, cx| {
                         let was_initialized = this.engine.is_initialized();
-                        if let Err(error) = this.engine.initialize() {
+                        if let Err(error) = this.engine.initialize(this.private_window) {
                             eprintln!("Anarc CEF startup failed: {error}");
                             this.process_agent_requests();
                             return None;

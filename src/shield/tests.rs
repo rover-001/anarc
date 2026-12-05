@@ -110,6 +110,19 @@ fn bundled_lists_mirror_the_ubol_rulesets() {
 }
 
 #[test]
+fn compiled_bundled_filters_keep_network_and_cosmetic_rules() {
+    let mut engine = adblock::Engine::default();
+    engine.deserialize(BUNDLED_FILTER_ENGINE).unwrap();
+    let url = "https://www.youtube.com/watch?v=123";
+    let request =
+        adblock::request::Request::new("https://doubleclick.net/ad.js", url, "script", "GET")
+            .unwrap();
+    assert!(engine.check_network_request(&request).should_block());
+    let injection = cosmetic_injection_for(&engine, url).expect("bundled cosmetic filters");
+    assert!(injection.css.contains("#shopping-timely-shelf"));
+}
+
+#[test]
 fn cosmetic_rules_hide_inline_ad_containers() {
     let engine = build_filter_engine(&["example.com##.sponsored-slot".to_owned()], &[]);
     let injection = cosmetic_injection_for(&engine, "https://example.com/article")
