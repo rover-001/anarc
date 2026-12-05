@@ -129,8 +129,13 @@ impl Engine {
                         ..Default::default()
                     }
                 } else {
-                    let cache_dir = crate::paths::profile_dir(space_id);
-                    let _ = std::fs::create_dir_all(&cache_dir);
+                    let cache_dir = std::path::absolute(crate::paths::profile_dir(space_id))
+                        .map_err(|error| {
+                            format!("cannot resolve CEF profile directory: {error}")
+                        })?;
+                    std::fs::create_dir_all(&cache_dir).map_err(|error| {
+                        format!("cannot create CEF profile {}: {error}", cache_dir.display())
+                    })?;
                     RequestContextSettings {
                         cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
                         persist_session_cookies: 1,
@@ -138,13 +143,23 @@ impl Engine {
                     }
                 };
 
-                if let Some(ctx) = cef::request_context_create_context(Some(&settings), None) {
-                    panel_scheme::register_panel_factory(&ctx, self.panel_packages.clone());
-                    self.contexts.insert(context_key.to_string(), ctx);
+                let ctx = cef::request_context_create_context(Some(&settings), None)
+                    .ok_or_else(|| "CEF failed to create the browser request context".to_owned())?;
+                if !incognito
+                    && CefStringUtf16::from(&ctx.cache_path())
+                        .to_string()
+                        .is_empty()
+                {
+                    return Err("CEF did not open the persistent browser profile".into());
                 }
+                panel_scheme::register_panel_factory(&ctx, self.panel_packages.clone());
+                self.contexts.insert(context_key.to_string(), ctx);
             }
 
-            let request_ctx = self.contexts.get_mut(context_key);
+            let request_ctx = self
+                .contexts
+                .get_mut(context_key)
+                .ok_or_else(|| "CEF browser request context is unavailable".to_owned())?;
 
             // CEF's OSR default is 30 fps, which makes scrolling and animations visibly choppy.
             let browser_settings = BrowserSettings {
@@ -163,7 +178,7 @@ impl Engine {
                 Some(&start_url),
                 Some(&browser_settings),
                 None,
-                request_ctx,
+                Some(request_ctx),
             );
             if started == 0 {
                 *count.lock().map_err(|_| "CEF close counter unavailable")? -= 1;
@@ -316,7 +331,7 @@ impl Engine {
             self.record_expected_close(tab_id);
             self.close_browser_entry(tab_id);
         }
-        let excess = self.discard_excess(&[], crate::lifecycle::MAX_LIVE_BROWSERS);
+        let excess = self.discard_excess(&[], crate::lifecycle::live_browser_limit());
         expired.extend(excess);
         expired
     }

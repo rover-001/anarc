@@ -77,7 +77,8 @@ impl Engine {
         let cache_root = match &private_cache_root {
             Some(cache) => cache.path().to_path_buf(),
             None => {
-                let cache = crate::paths::cef_root_dir();
+                let cache = std::path::absolute(crate::paths::cef_root_dir())
+                    .map_err(|error| format!("cannot resolve CEF cache directory: {error}"))?;
                 std::fs::create_dir_all(&cache)
                     .map_err(|error| format!("cannot create CEF cache directory: {error}"))?;
                 cache
@@ -272,6 +273,16 @@ impl Engine {
 
     pub fn is_initialized(&self) -> bool {
         self.initialized
+    }
+
+    pub(crate) fn flush_profile_cookies(&self) {
+        for (key, context) in &self.contexts {
+            if key != super::browser::INCOGNITO_CONTEXT_KEY
+                && let Some(manager) = context.cookie_manager(None)
+            {
+                manager.flush_store(None);
+            }
+        }
     }
 
     pub(crate) fn register_panel_package(

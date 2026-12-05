@@ -992,13 +992,19 @@ def tool_package(plugin_path: str, output_file: Optional[str] = None) -> Dict[st
     }
 
 def tool_browser_spaces(space_id: Optional[str] = None) -> Dict[str, Any]:
-    if not SPACES_FILE.is_file():
-        return {"error": f"Spaces file not found at {SPACES_FILE}"}
-
     try:
         data = json.loads(SPACES_FILE.read_text(encoding="utf-8"))
-    except Exception as e:
-        return {"error": f"Failed to parse spaces: {e}"}
+        if not isinstance(data, dict) or not isinstance(data.get("spaces"), list):
+            raise ValueError("invalid spaces snapshot")
+    except (OSError, ValueError) as error:
+        try:
+            data = json.loads(SPACES_FILE.with_suffix(".json.previous").read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or not isinstance(data.get("spaces"), list):
+                raise ValueError("invalid spaces snapshot")
+        except (OSError, ValueError):
+            if isinstance(error, FileNotFoundError):
+                return {"error": f"Spaces file not found at {SPACES_FILE}"}
+            return {"error": f"Failed to parse spaces: {error}"}
 
     spaces = data.get("spaces", [])
     result_spaces = []

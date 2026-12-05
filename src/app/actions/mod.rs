@@ -932,11 +932,12 @@ impl Anarc {
     /// Tab expiry has a 30-minute window; checking it on every UI render was
     /// pure overhead. The caller throttles this to a 5-second cadence.
     pub(crate) fn reap_expired_tabs(&mut self) {
+        self.engine.flush_profile_cookies();
         let expired = if self.plugins.is_active("lumen.lifecycle") {
             self.engine.discard_inactive()
         } else {
             self.engine
-                .discard_excess(&[], crate::lifecycle::MAX_LIVE_BROWSERS)
+                .discard_excess(&[], crate::lifecycle::live_browser_limit())
         };
         self.mark_tabs_discarded(expired);
     }

@@ -209,7 +209,13 @@ impl Render for Anarc {
                             }
                             if this.engine.take_created_browsers() {
                                 let active = this.active_tab_id().to_owned();
-                                this.engine.set_visible(&active);
+                                if !this.is_watching_agent()
+                                    && let Some(pair) = this.current_split_pair()
+                                {
+                                    this.engine.set_visible_tabs(&pair.panes());
+                                } else {
+                                    this.engine.set_visible(&active);
+                                }
                                 this.active_zoom_target = None;
                                 if this.active_space().id == "shared-space"
                                     && !this.is_tab_incognito(&active)
@@ -654,6 +660,10 @@ impl Render for Anarc {
             let pane_sizes = split_pair.as_ref().map_or_else(Vec::new, |pair| {
                 self.split_browser_sizes(pair, content_w as f32, content_h as f32)
             });
+            let mut keep: smallvec::SmallVec<[&str; 5]> =
+                smallvec::smallvec![active_tab_id_string.as_str()];
+            keep.extend(pane_sizes.iter().map(|(id, _, _)| id.as_str()));
+            let mut browser_limit = None;
             let active_width = if browser_fullscreen {
                 content_w
             } else {
@@ -672,8 +682,9 @@ impl Render for Anarc {
                 && !active_tab_url.is_empty()
             {
                 self.evict_excess_browsers(
-                    &[active_tab_id_string.as_str()],
-                    crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
+                    &keep,
+                    *browser_limit
+                        .get_or_insert_with(|| crate::lifecycle::live_browser_limit() - 1),
                 );
                 let active_incognito = self.is_tab_incognito(&active_tab_id_string);
                 if let Err(error) = self.engine.ensure_browser(
@@ -719,8 +730,9 @@ impl Render for Anarc {
                     && !url.is_empty()
                 {
                     self.evict_excess_browsers(
-                        &[active_tab_id_string.as_str(), tab_id.as_str()],
-                        crate::lifecycle::MAX_LIVE_BROWSERS.saturating_sub(1),
+                        &keep,
+                        *browser_limit
+                            .get_or_insert_with(|| crate::lifecycle::live_browser_limit() - 1),
                     );
                     if let Err(error) = self.engine.ensure_browser(
                         &active_space_id,

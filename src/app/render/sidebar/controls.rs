@@ -337,6 +337,22 @@ impl Anarc {
             .gap_2()
             .child(
                 div()
+                    .id("sidebar-bottom-space-name")
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .px_1()
+                    .text_xs()
+                    .text_center()
+                    .text_color(rgb(theme.muted))
+                    .opacity(0.75)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(self.active_space().name.clone()),
+            )
+            .child(
+                div()
                     .id("sidebar-bottom-actions")
                     .w_full()
                     .flex()

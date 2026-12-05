@@ -46,20 +46,6 @@ fn main() {
         std::env::args().skip(1).any(|arg| arg == "--no-telemetry"),
     );
     #[cfg(target_os = "linux")]
-    {
-        // Prevent glibc from thrashing mmap/munmap syscalls and page faults on 8.3MB frame buffers
-        unsafe extern "C" {
-            fn mallopt(
-                param: std::os::raw::c_int,
-                value: std::os::raw::c_int,
-            ) -> std::os::raw::c_int;
-        }
-        unsafe {
-            mallopt(1 /* M_MMAP_THRESHOLD */, 64 * 1024 * 1024);
-            mallopt(-1 /* M_TRIM_THRESHOLD */, 64 * 1024 * 1024);
-        }
-    }
-    #[cfg(target_os = "linux")]
     if std::env::var_os("DISPLAY").is_some() {
         // Capture Wayland display vars before removing them so the clipboard
         // bridge can still use wl-copy for clipboard writes.
@@ -73,6 +59,19 @@ fn main() {
     }
     if let Some(code) = engine::execute_subprocess() {
         std::process::exit(code);
+    }
+    #[cfg(target_os = "linux")]
+    if lifecycle::live_browser_limit() == lifecycle::MAX_LIVE_BROWSERS {
+        // Retain frame-buffer allocations only when the browser has memory to spare.
+        unsafe extern "C" {
+            fn mallopt(
+                param: std::os::raw::c_int,
+                value: std::os::raw::c_int,
+            ) -> std::os::raw::c_int;
+        }
+        unsafe {
+            mallopt(-1 /* M_TRIM_THRESHOLD */, 64 * 1024 * 1024);
+        }
     }
     let private_window = std::env::var_os("ANARC_PRIVATE_WINDOW").is_some_and(|value| value == "1");
     let startup_started = std::time::Instant::now();

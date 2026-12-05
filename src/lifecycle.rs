@@ -10,6 +10,42 @@ pub const DISCARD_AFTER: Duration = Duration::from_secs(30 * 60);
 /// Hard cap on simultaneously live CEF browsers so opening/visiting many tabs
 /// cannot exhaust renderer memory, GPU textures, or OS file descriptors.
 pub const MAX_LIVE_BROWSERS: usize = 16;
+
+pub fn live_browser_limit() -> usize {
+    #[cfg(target_os = "linux")]
+    if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
+        return live_browser_limit_from_meminfo(&meminfo);
+    }
+    MAX_LIVE_BROWSERS
+}
+
+#[cfg(target_os = "linux")]
+fn live_browser_limit_from_meminfo(meminfo: &str) -> usize {
+    const MIB_IN_KIB: u64 = 1024;
+    let read_kib = |key: &str| {
+        meminfo.lines().find_map(|line| {
+            line.strip_prefix(key)?
+                .split_whitespace()
+                .next()?
+                .parse::<u64>()
+                .ok()
+        })
+    };
+    let total = read_kib("MemTotal:");
+    let available = read_kib("MemAvailable:");
+    if total.is_some_and(|kib| kib <= 4 * 1024 * MIB_IN_KIB)
+        || available.is_some_and(|kib| kib <= 512 * MIB_IN_KIB)
+    {
+        4
+    } else if total.is_some_and(|kib| kib <= 8 * 1024 * MIB_IN_KIB)
+        || available.is_some_and(|kib| kib <= 1024 * MIB_IN_KIB)
+    {
+        8
+    } else {
+        MAX_LIVE_BROWSERS
+    }
+}
+
 static PLUGIN_ENABLED: AtomicBool = AtomicBool::new(true);
 
 pub(crate) fn set_plugin_enabled(enabled: bool) {
@@ -119,6 +155,26 @@ impl TabLifecycle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn limits_live_browsers_on_small_hosts_and_under_memory_pressure() {
+        assert_eq!(live_browser_limit_from_meminfo("MemTotal: 4000000 kB"), 4);
+        assert_eq!(live_browser_limit_from_meminfo("MemTotal: 8100000 kB"), 8);
+        assert_eq!(
+            live_browser_limit_from_meminfo("MemTotal: 16000000 kB\nMemAvailable: 500000 kB"),
+            4
+        );
+        assert_eq!(
+            live_browser_limit_from_meminfo("MemAvailable: 850000 kB"),
+            8
+        );
+        assert_eq!(
+            live_browser_limit_from_meminfo("MemAvailable: 2000000 kB"),
+            16
+        );
+        assert_eq!(live_browser_limit_from_meminfo(""), MAX_LIVE_BROWSERS);
+    }
 
     #[test]
     fn discards_only_inactive_live_tabs_after_thirty_minutes() {

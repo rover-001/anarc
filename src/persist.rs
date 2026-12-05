@@ -4,7 +4,7 @@ use crate::engine::DownloadRecord;
 use crate::model::Space;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Keep the Downloads page bounded; the same cap applies to live records.
 pub const MAX_DOWNLOAD_RECORDS: usize = 128;
@@ -85,17 +85,54 @@ pub fn save_downloads(records: &[DownloadRecord]) {
 }
 
 pub fn load_state() -> Option<AppState> {
-    let path = spaces_path();
-    let data = fs::read_to_string(&path).ok()?;
-    match serde_json::from_str(&data) {
-        Ok(state) => Some(state),
-        Err(err) => {
-            eprintln!("[Persistence] Failed to parse {}: {}", path.display(), err);
-            let bak = path.with_extension("json.bak");
-            let _ = fs::write(bak, &data);
-            None
-        }
+    load_state_from(&spaces_path())
+}
+
+fn read_state(path: &Path) -> std::io::Result<(AppState, Vec<u8>)> {
+    let bytes = fs::read(path)?;
+    let state = serde_json::from_slice(&bytes).map_err(std::io::Error::other)?;
+    Ok((state, bytes))
+}
+
+fn load_state_from(path: &Path) -> Option<AppState> {
+    match read_state(path) {
+        Ok((state, _)) => Some(state),
+        Err(error) => match read_state(&path.with_extension("json.previous")) {
+            Ok((state, _)) => Some(state),
+            Err(_) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("[Persistence] Failed to load {}: {error}", path.display());
+                }
+                None
+            }
+        },
     }
+}
+
+fn write_snapshot(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let parent = path.parent().expect("session file has a parent directory");
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+fn save_state_to(path: &Path, state: &AppState) -> std::io::Result<()> {
+    let parent = path.parent().expect("session file has a parent directory");
+    fs::create_dir_all(parent)?;
+    let backup = path.with_extension("json.previous");
+    match read_state(path) {
+        Ok((_, bytes)) => write_snapshot(&backup, &bytes)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        // Preserve an unreadable primary if there is no validated recovery copy.
+        Err(error) if read_state(&backup).is_err() => return Err(error),
+        Err(_) => {}
+    }
+    let bytes = serde_json::to_vec_pretty(state).map_err(std::io::Error::other)?;
+    write_snapshot(path, &bytes)
 }
 
 /// Incognito tabs live only for the current session. Strip them (and any split
@@ -134,9 +171,6 @@ pub fn save_state(
     sidebar_collapsed: bool,
 ) {
     let path = spaces_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     let persisted_spaces: Vec<Space> = spaces
         .iter()
         .filter(|s| !s.is_agent_space())
@@ -156,17 +190,52 @@ pub fn save_state(
         sidebar_width,
         sidebar_collapsed,
     };
-    if let Ok(json) = serde_json::to_string_pretty(&state) {
-        let tmp = path.with_extension("tmp");
-        if fs::write(&tmp, json).is_ok() {
-            let _ = fs::rename(tmp, path);
-        }
+    if let Err(error) = save_state_to(&path, &state) {
+        eprintln!("[Persistence] Failed to save {}: {error}", path.display());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_corrupted_primary_recovers_the_previous_space_and_profile_id() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("spaces.json");
+        let mut state = AppState {
+            spaces: vec![Space::new("site-profile", "Work", "star", 0x0000ff)],
+            active_space: "site-profile".into(),
+            sidebar_width: 240.0,
+            sidebar_collapsed: false,
+        };
+        save_state_to(&path, &state).unwrap();
+        state.spaces[0].name = "Renamed".into();
+        save_state_to(&path, &state).unwrap();
+        assert_eq!(load_state_from(&path).unwrap().spaces[0].name, "Renamed");
+
+        fs::write(&path, b"{").unwrap();
+        let recovered = load_state_from(&path).unwrap();
+        assert_eq!(recovered.active_space, "site-profile");
+        assert_eq!(recovered.spaces[0].name, "Work");
+        save_state_to(&path, &recovered).unwrap();
+        assert_eq!(read_state(&path).unwrap().0.spaces[0].id, "site-profile");
+    }
+
+    #[test]
+    fn a_corrupted_primary_without_a_backup_is_preserved() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("spaces.json");
+        fs::write(&path, b"{").unwrap();
+        let state = AppState {
+            spaces: Vec::new(),
+            active_space: "personal".into(),
+            sidebar_width: 240.0,
+            sidebar_collapsed: false,
+        };
+        assert!(save_state_to(&path, &state).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{");
+    }
 
     #[test]
     fn incognito_tabs_are_stripped_from_the_saved_snapshot() {
