@@ -130,12 +130,14 @@ pub(crate) fn section_tab_row(
     selected: bool,
     show_selection_background: bool,
     settings_tab: bool,
+    in_folder: bool,
     theme: visual::SpaceTheme,
     indent: f32,
     cx: &mut Context<Anarc>,
 ) -> impl IntoElement {
     let click_id = tab_id.clone();
     let close_id = tab_id.clone();
+    let remove_from_folder = in_folder && !selected;
     let context_id = tab_id.clone();
     let before_target = tab_id.clone();
     let after_target = tab_id.clone();
@@ -204,9 +206,20 @@ pub(crate) fn section_tab_row(
                         .opacity(0.0)
                         .group_hover(close_group, |style| style.opacity(1.0))
                         .text_color(rgb(theme.muted))
-                        .child(Icon::new(IconName::X).size(px(14.0 * UI_SCALE)))
+                        .child(
+                            Icon::new(if remove_from_folder {
+                                IconName::Minus
+                            } else {
+                                IconName::X
+                            })
+                            .size(px(14.0 * UI_SCALE)),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_section_tab(&close_id);
+                            if remove_from_folder {
+                                this.close_folder_tab(&close_id);
+                            } else {
+                                this.close_section_tab(&close_id);
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         })),
@@ -370,9 +383,7 @@ pub(crate) fn kept_tab_box(
         } else {
             visual::translucent_surface(tile, 0x30)
         })
-        .when(light_theme, |el| {
-            el.border_1().border_color(rgb(0xd4d7dd))
-        })
+        .when(light_theme, |el| el.border_1().border_color(rgb(0xd4d7dd)))
         .hover(move |el| {
             el.bg(if light_theme {
                 rgb(tile_hover)

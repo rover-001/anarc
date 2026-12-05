@@ -22,7 +22,12 @@ impl Engine {
             return Ok(());
         }
         if let Some(entry) = self.browsers.get(id)
-            && entry.space_id != space_id
+            && (entry.space_id != space_id
+                || entry
+                    .state
+                    .lock()
+                    .map(|state| state.incognito != incognito)
+                    .unwrap_or(true))
         {
             if let Some(host) = entry.browser.host() {
                 host.close_browser(1);
@@ -737,6 +742,7 @@ impl Engine {
             host.drag_target_drag_over(Some(&event), ops);
             host.drag_target_drop(Some(&event));
             host.drag_source_ended_at(x, y, ops);
+            host.drag_source_system_drag_ended();
             let _ = self.ui_update_wake.try_send(());
         }
     }

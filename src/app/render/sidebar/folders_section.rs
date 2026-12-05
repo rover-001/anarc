@@ -653,6 +653,7 @@ fn render_space_card(
                 active_space.tabs.iter().any(|tab| {
                     tab.id == *id && SettingsSection::from_settings_url(&tab.url).is_some()
                 }),
+                true,
                 theme,
                 5.0 * UI_SCALE,
                 cx,

@@ -53,7 +53,7 @@ impl Anarc {
             self.save_state();
         }
     }
-    pub(in crate::app) fn remove_tab_from_folder(&mut self, tab_id: &str) {
+    pub(crate) fn remove_tab_from_folder(&mut self, tab_id: &str) {
         let mut changed = false;
         if let Some(space) = self
             .spaces
@@ -66,6 +66,25 @@ impl Anarc {
         }
         if changed {
             self.save_state();
+        }
+    }
+
+    pub(crate) fn close_folder_tab(&mut self, tab_id: &str) {
+        let is_folder_tab = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == self.active_space)
+            .and_then(|space| space.tabs.iter_mut().find(|tab| tab.id == tab_id))
+            .is_some_and(|tab| {
+                if tab.folder.is_some() {
+                    tab.folder = None;
+                    true
+                } else {
+                    false
+                }
+            });
+        if is_folder_tab {
+            self.close_tab_by_id(tab_id);
         }
     }
     pub(in crate::app) fn create_folder(
